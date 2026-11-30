@@ -819,6 +819,12 @@ whatever charset the Content-Type names or omits.</p></div>
         :param no_raise: bool - if True, do not raise exception on error while the api response is a ScrapflyError for seamless integration
         :return: ScrapeApiResponse
 
+        A scrape whose connection cannot be made or drops before the answer is sent again, up to
+        5 times in all. One whose read times out (web_scraping_api_read_timeout) is not sent again:
+        the timeout is raised at once, requests.ReadTimeout from ScrapflyClient (a
+        requests.ConnectionError when the body stopped arriving), httpx.ReadTimeout from
+        AsyncScrapflyClient.
+
         If you use no_raise=True, make sure to check the api_response.scrape_result.error attribute to handle the error.
         If the error is not none, you will get the following structure for example
 
@@ -837,7 +843,7 @@ whatever charset the Content-Type names or omits.</p></div>
     def _scrape(self, scrape_config:ScrapeConfig, no_raise:bool=False) -&gt; Steps[ScrapeApiResponse]:
         try:
             logger.debug(&#39;--&gt; %s Scrapping %s&#39; % (scrape_config.method, scrape_config.url))
-            response = yield Call(tries=5, **self._scrape_request(scrape_config=scrape_config))
+            response = yield Call(tries=5, retry_read_timeout=False, **self._scrape_request(scrape_config=scrape_config))
 
             if scrape_config.proxified_response is True:
                 # Proxified mode: the API returns the raw upstream response
@@ -1505,7 +1511,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
             client = ScrapflyClient(key=&#39;YOUR_API_KEY&#39;)
             config = CrawlerConfig(
-                url=&#39;https://example.com&#39;,
+                url=&#39;https://web-scraping.dev&#39;,
                 page_limit=100,
                 max_depth=3
             )
@@ -1539,7 +1545,7 @@ whatever charset the Content-Type names or omits.</p></div>
                 f&#34;Crawler API multipart config: {parts[&#39;config&#39;]} ; &#34;
                 f&#34;urls part: {len(urls_blob.splitlines())} URL(s)&#34;
             )
-            response = yield Call(tries=5, 
+            response = yield Call(tries=5, retry_read_timeout=False,
                 method=&#39;POST&#39;,
                 url=url,
                 params=query_params,
@@ -1550,7 +1556,7 @@ whatever charset the Content-Type names or omits.</p></div>
             )
         else:
             logger.debug(f&#34;Crawler API body: {parts[&#39;config&#39;]}&#34;)
-            response = yield Call(tries=5, 
+            response = yield Call(tries=5, retry_read_timeout=False,
                 method=&#39;POST&#39;,
                 url=url,
                 params=query_params,
@@ -1892,7 +1898,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT)
 
-        response = yield Call(tries=5, 
+        response = yield Call(tries=5, retry_read_timeout=False,
             method=&#39;POST&#39;,
             url=f&#39;{self.host}/crawl/search&#39;,
             params={&#39;key&#39;: self.key},
@@ -5413,7 +5419,7 @@ def crawl_search(
 
     timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT)
 
-    response = yield Call(tries=5, 
+    response = yield Call(tries=5, retry_read_timeout=False,
         method=&#39;POST&#39;,
         url=f&#39;{self.host}/crawl/search&#39;,
         params={&#39;key&#39;: self.key},
@@ -6254,6 +6260,12 @@ def scrape(self, scrape_config:ScrapeConfig, no_raise:bool=False) -&gt; Steps[Sc
     :param no_raise: bool - if True, do not raise exception on error while the api response is a ScrapflyError for seamless integration
     :return: ScrapeApiResponse
 
+    A scrape whose connection cannot be made or drops before the answer is sent again, up to
+    5 times in all. One whose read times out (web_scraping_api_read_timeout) is not sent again:
+    the timeout is raised at once, requests.ReadTimeout from ScrapflyClient (a
+    requests.ConnectionError when the body stopped arriving), httpx.ReadTimeout from
+    AsyncScrapflyClient.
+
     If you use no_raise=True, make sure to check the api_response.scrape_result.error attribute to handle the error.
     If the error is not none, you will get the following structure for example
 
@@ -6273,6 +6285,11 @@ def scrape(self, scrape_config:ScrapeConfig, no_raise:bool=False) -&gt; Steps[Sc
 :param scrape_config: ScrapeConfig
 :param no_raise: bool - if True, do not raise exception on error while the api response is a ScrapflyError for seamless integration
 :return: ScrapeApiResponse</p>
+<p>A scrape whose connection cannot be made or drops before the answer is sent again, up to
+5 times in all. One whose read times out (web_scraping_api_read_timeout) is not sent again:
+the timeout is raised at once, requests.ReadTimeout from ScrapflyClient (a
+requests.ConnectionError when the body stopped arriving), httpx.ReadTimeout from
+AsyncScrapflyClient.</p>
 <p>If you use no_raise=True, make sure to check the api_response.scrape_result.error attribute to handle the error.
 If the error is not none, you will get the following structure for example</p>
 <p>'error': {
@@ -6600,7 +6617,7 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
 
         client = ScrapflyClient(key=&#39;YOUR_API_KEY&#39;)
         config = CrawlerConfig(
-            url=&#39;https://example.com&#39;,
+            url=&#39;https://web-scraping.dev&#39;,
             page_limit=100,
             max_depth=3
         )
@@ -6634,7 +6651,7 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
             f&#34;Crawler API multipart config: {parts[&#39;config&#39;]} ; &#34;
             f&#34;urls part: {len(urls_blob.splitlines())} URL(s)&#34;
         )
-        response = yield Call(tries=5, 
+        response = yield Call(tries=5, retry_read_timeout=False,
             method=&#39;POST&#39;,
             url=url,
             params=query_params,
@@ -6645,7 +6662,7 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
         )
     else:
         logger.debug(f&#34;Crawler API body: {parts[&#39;config&#39;]}&#34;)
-        response = yield Call(tries=5, 
+        response = yield Call(tries=5, retry_read_timeout=False,
             method=&#39;POST&#39;,
             url=url,
             params=query_params,
@@ -6676,7 +6693,7 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
 
 client = ScrapflyClient(key='YOUR_API_KEY')
 config = CrawlerConfig(
-    url='https://example.com',
+    url='https://web-scraping.dev',
     page_limit=100,
     max_depth=3
 )

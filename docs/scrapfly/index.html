@@ -76,6 +76,10 @@ el.replaceWith(d);
 <dd>
 <div class="desc"><p>ScrapflyClient: the Scrapfly API over requests.</p></div>
 </dd>
+<dt><code class="name"><a title="scrapfly.cookie_utils" href="cookie_utils.html">scrapfly.cookie_utils</a></code></dt>
+<dd>
+<div class="desc"></div>
+</dd>
 <dt><code class="name"><a title="scrapfly.crawler" href="crawler/index.html">scrapfly.crawler</a></code></dt>
 <dd>
 <div class="desc"><p>Scrapfly Crawler API …</p></div>
@@ -1393,7 +1397,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 </dd>
 <dt id="scrapfly.BrowserConfig"><code class="flex name class">
 <span>class <span class="ident">BrowserConfig</span></span>
-<span>(</span><span>proxy_pool: str | <a title="scrapfly.browser_config.ProxyPool" href="browser_config.html#scrapfly.browser_config.ProxyPool">ProxyPool</a> | None = None,<br>os: str | <a title="scrapfly.browser_config.OperatingSystem" href="browser_config.html#scrapfly.browser_config.OperatingSystem">OperatingSystem</a> | None = None,<br>session: str | None = None,<br>country: str | None = None,<br>lang: str | None = None,<br>languages: str | List[str] | None = None,<br>auto_close: bool | None = None,<br>timeout: int | None = None,<br>debug: bool | None = None,<br>extensions: List[str] | None = None,<br>block_images: bool | None = None,<br>block_styles: bool | None = None,<br>block_fonts: bool | None = None,<br>block_media: bool | None = None,<br>screenshot: bool | None = None,<br>resolution: str | None = None,<br>target_url: str | None = None,<br>cache: bool | None = None,<br>blacklist: bool | None = None,<br>unblock: bool | None = None,<br>unblock_timeout: int | None = None,<br>browser_brand: str | None = None,<br>byop_proxy: str | None = None,<br>enable_mcp: bool | None = None,<br>solve_captcha: bool | None = None,<br>vault: str | None = None,<br>vault_key: str | None = None,<br>enable_vnc: bool | None = None,<br>vnc_password: str | None = None,<br>enable_rtc: bool | None = None,<br>rtc_username: str | None = None,<br>rtc_password: str | None = None,<br>hitl_allowed_networks: str | List[str] | None = None,<br>downloads_stream: bool | None = None)</span>
+<span>(</span><span>proxy_pool: str | <a title="scrapfly.browser_config.ProxyPool" href="browser_config.html#scrapfly.browser_config.ProxyPool">ProxyPool</a> | None = None,<br>os: str | <a title="scrapfly.browser_config.OperatingSystem" href="browser_config.html#scrapfly.browser_config.OperatingSystem">OperatingSystem</a> | None = None,<br>session: str | None = None,<br>country: str | None = None,<br>lang: str | None = None,<br>languages: str | List[str] | None = None,<br>auto_close: bool | None = None,<br>timeout: int | None = None,<br>debug: bool | None = None,<br>extensions: List[str] | None = None,<br>block_images: bool | None = None,<br>block_styles: bool | None = None,<br>block_fonts: bool | None = None,<br>block_media: bool | None = None,<br>screenshot: bool | None = None,<br>resolution: str | None = None,<br>target_url: str | None = None,<br>cache: bool | None = None,<br>blacklist: bool | None = None,<br>unblock: bool | None = None,<br>unblock_timeout: int | None = None,<br>browser_brand: str | None = None,<br>byop_proxy: str | None = None,<br>enable_mcp: bool | None = None,<br>solve_captcha: bool | None = None,<br>vault: str | None = None,<br>vault_key: str | None = None,<br>enable_vnc: bool | None = None,<br>vnc_password: str | None = None,<br>enable_rtc: bool | None = None,<br>rtc_username: str | None = None,<br>rtc_password: str | None = None,<br>hitl_allowed_networks: str | List[str] | None = None,<br>downloads_stream: bool | None = None,<br>share_cdp: bool | None = None,<br>network_policy: <a title="scrapfly.browser_config.NetworkPolicy" href="browser_config.html#scrapfly.browser_config.NetworkPolicy">NetworkPolicy</a> | None = None)</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -1405,6 +1409,8 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 
     `proxy_pool` takes the Cloud Browser&#39;s own pools: &#39;datacenter&#39;, &#39;residential&#39; (ProxyPool) or
     &#39;tor&#39;; a session on `byop_proxy` runs as &#39;byop&#39;.
+
+    Set `share_cdp=True` to join an existing named session in a new tab.
 
     Deprecated:
         unblock, unblock_timeout: the Cloud Browser never reads them, so no anti-bot
@@ -1451,6 +1457,8 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
         rtc_password: Optional[str] = None,
         hitl_allowed_networks: Optional[Union[str, List[str]]] = None,
         downloads_stream: Optional[bool] = None,
+        share_cdp: Optional[bool] = None,
+        network_policy: Optional[NetworkPolicy] = None,
     ):
         if timeout is not None and timeout &gt; 1800:
             raise ValueError(&#39;timeout cannot exceed 1800 seconds (30 minutes)&#39;)
@@ -1492,6 +1500,8 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
             languages = &#39;,&#39;.join(s.strip() for s in languages if s and s.strip())
         self.languages = languages or None
         self.auto_close = auto_close
+        self.share_cdp = share_cdp
+        self.network_policy = network_policy
         self.timeout = timeout
         self.debug = debug
         self.extensions = extensions
@@ -1519,7 +1529,8 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
         # SolveCaptcha: arm the Cloud Browser&#39;s built-in captcha detector + solver on
         # the first page attach. Turnstile, DataDome slider, reCAPTCHA,
         # GeeTest, PerimeterX hold, and puzzle captchas are handled
-        # automatically. Billed per solve; failures cost nothing.
+        # automatically. Billed per solve; a failure costs nothing unless the
+        # captcha&#39;s solve had started.
         # https://scrapfly.io/docs/cloud-browser-api/captcha-solver
         self.solve_captcha = solve_captcha
         # Cloud Browser Credential Vault binding. `vault` is the vault NAME
@@ -1591,6 +1602,8 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 
         if self.auto_close is not None:
             params[&#39;auto_close&#39;] = self._bool_to_http(self.auto_close)
+        if self.share_cdp is not None:
+            params[&#39;share_cdp&#39;] = self._bool_to_http(self.share_cdp)
 
         if self.timeout is not None:
             params[&#39;timeout&#39;] = str(self.timeout)
@@ -1675,11 +1688,14 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
         if self.downloads_stream is not None:
             params[&#39;downloads_stream&#39;] = self._bool_to_http(self.downloads_stream)
 
+        if self.network_policy:
+            params[&#39;network_policy&#39;] = json.dumps(self.network_policy.to_dict(), separators=(&#39;,&#39;, &#39;:&#39;), ensure_ascii=False)
+
         base_host = host or self.CLOUD_BROWSER_HOST
         return base_host + &#39;?&#39; + urlencode(params)
 
     def to_dict(self) -&gt; Dict:
-        return {
+        config = {
             &#39;proxy_pool&#39;: self.proxy_pool.value if isinstance(self.proxy_pool, ProxyPool) else self.proxy_pool,
             &#39;os&#39;: self.os.value if isinstance(self.os, OperatingSystem) else self.os,
             &#39;session&#39;: self.session,
@@ -1687,6 +1703,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
             &#39;lang&#39;: self.lang,
             &#39;languages&#39;: self.languages,
             &#39;auto_close&#39;: self.auto_close,
+            &#39;share_cdp&#39;: self.share_cdp,
             &#39;timeout&#39;: self.timeout,
             &#39;debug&#39;: self.debug,
             &#39;extensions&#39;: self.extensions,
@@ -1715,9 +1732,13 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
             &#39;hitl_allowed_networks&#39;: self.hitl_allowed_networks,
             &#39;downloads_stream&#39;: self.downloads_stream,
         }
+        if self.network_policy:
+            config[&#39;network_policy&#39;] = self.network_policy.to_dict()
+        return config
 
     @staticmethod
     def from_dict(browser_config_dict: Dict) -&gt; &#39;BrowserConfig&#39;:
+        policy = browser_config_dict.get(&#39;network_policy&#39;)
         return BrowserConfig(
             proxy_pool=browser_config_dict.get(&#39;proxy_pool&#39;, None),
             os=browser_config_dict.get(&#39;os&#39;, None),
@@ -1726,6 +1747,8 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
             lang=browser_config_dict.get(&#39;lang&#39;, None),
             languages=browser_config_dict.get(&#39;languages&#39;, None),
             auto_close=browser_config_dict.get(&#39;auto_close&#39;, None),
+            share_cdp=browser_config_dict.get(&#39;share_cdp&#39;, None),
+            network_policy=NetworkPolicy(**policy) if policy is not None else None,
             timeout=browser_config_dict.get(&#39;timeout&#39;, None),
             debug=browser_config_dict.get(&#39;debug&#39;, None),
             extensions=browser_config_dict.get(&#39;extensions&#39;, None),
@@ -1758,6 +1781,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <div class="desc"><p>Cloud Browser session options, sent as query parameters of the WebSocket URL.</p>
 <p><code>proxy_pool</code> takes the Cloud Browser's own pools: 'datacenter', 'residential' (ProxyPool) or
 'tor'; a session on <code>byop_proxy</code> runs as 'byop'.</p>
+<p>Set <code>share_cdp=True</code> to join an existing named session in a new tab.</p>
 <p>Deprecated
 -----=
 unblock, unblock_timeout: the Cloud Browser never reads them, so no anti-bot
@@ -1787,6 +1811,7 @@ and connect to the <code>ws_url</code> it returns.</p></div>
 </summary>
 <pre><code class="python">@staticmethod
 def from_dict(browser_config_dict: Dict) -&gt; &#39;BrowserConfig&#39;:
+    policy = browser_config_dict.get(&#39;network_policy&#39;)
     return BrowserConfig(
         proxy_pool=browser_config_dict.get(&#39;proxy_pool&#39;, None),
         os=browser_config_dict.get(&#39;os&#39;, None),
@@ -1795,6 +1820,8 @@ def from_dict(browser_config_dict: Dict) -&gt; &#39;BrowserConfig&#39;:
         lang=browser_config_dict.get(&#39;lang&#39;, None),
         languages=browser_config_dict.get(&#39;languages&#39;, None),
         auto_close=browser_config_dict.get(&#39;auto_close&#39;, None),
+        share_cdp=browser_config_dict.get(&#39;share_cdp&#39;, None),
+        network_policy=NetworkPolicy(**policy) if policy is not None else None,
         timeout=browser_config_dict.get(&#39;timeout&#39;, None),
         debug=browser_config_dict.get(&#39;debug&#39;, None),
         extensions=browser_config_dict.get(&#39;extensions&#39;, None),
@@ -1860,7 +1887,7 @@ the salt is also the VNC password prefix (<salt>-<password>).</p></div>
 <span>Expand source code</span>
 </summary>
 <pre><code class="python">def to_dict(self) -&gt; Dict:
-    return {
+    config = {
         &#39;proxy_pool&#39;: self.proxy_pool.value if isinstance(self.proxy_pool, ProxyPool) else self.proxy_pool,
         &#39;os&#39;: self.os.value if isinstance(self.os, OperatingSystem) else self.os,
         &#39;session&#39;: self.session,
@@ -1868,6 +1895,7 @@ the salt is also the VNC password prefix (<salt>-<password>).</p></div>
         &#39;lang&#39;: self.lang,
         &#39;languages&#39;: self.languages,
         &#39;auto_close&#39;: self.auto_close,
+        &#39;share_cdp&#39;: self.share_cdp,
         &#39;timeout&#39;: self.timeout,
         &#39;debug&#39;: self.debug,
         &#39;extensions&#39;: self.extensions,
@@ -1895,7 +1923,10 @@ the salt is also the VNC password prefix (<salt>-<password>).</p></div>
         &#39;rtc_password&#39;: self.rtc_password,
         &#39;hitl_allowed_networks&#39;: self.hitl_allowed_networks,
         &#39;downloads_stream&#39;: self.downloads_stream,
-    }</code></pre>
+    }
+    if self.network_policy:
+        config[&#39;network_policy&#39;] = self.network_policy.to_dict()
+    return config</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -1957,6 +1988,8 @@ vnc_password instead.</p></div>
 
     if self.auto_close is not None:
         params[&#39;auto_close&#39;] = self._bool_to_http(self.auto_close)
+    if self.share_cdp is not None:
+        params[&#39;share_cdp&#39;] = self._bool_to_http(self.share_cdp)
 
     if self.timeout is not None:
         params[&#39;timeout&#39;] = str(self.timeout)
@@ -2040,6 +2073,9 @@ vnc_password instead.</p></div>
 
     if self.downloads_stream is not None:
         params[&#39;downloads_stream&#39;] = self._bool_to_http(self.downloads_stream)
+
+    if self.network_policy:
+        params[&#39;network_policy&#39;] = json.dumps(self.network_policy.to_dict(), separators=(&#39;,&#39;, &#39;:&#39;), ensure_ascii=False)
 
     base_host = host or self.CLOUD_BROWSER_HOST
     return base_host + &#39;?&#39; + urlencode(params)</code></pre>
@@ -2414,7 +2450,7 @@ class ClassifyResult:
         from scrapfly import ScrapflyClient, CrawlerConfig, Crawl
 
         client = ScrapflyClient(key=&#39;your-key&#39;)
-        config = CrawlerConfig(url=&#39;https://example.com&#39;, page_limit=10)
+        config = CrawlerConfig(url=&#39;https://web-scraping.dev&#39;, page_limit=10)
 
         # Create and start crawl
         crawl = Crawl(client, config)
@@ -2429,7 +2465,7 @@ class ClassifyResult:
             print(f&#34;{page[&#39;url&#39;]}: {page[&#39;status_code&#39;]}&#34;)
 
         # Or read specific URLs
-        html = crawl.read(&#39;https://example.com/page1&#39;, format=&#39;html&#39;)
+        html = crawl.read(&#39;https://web-scraping.dev/page1&#39;, format=&#39;html&#39;)
         ```
     &#34;&#34;&#34;
 
@@ -2719,7 +2755,7 @@ class ClassifyResult:
 
         Example:
             ```python
-            crawl = Crawl(client, CrawlerConfig(url=&#39;https://example.com&#39;, search=True)).crawl().wait()
+            crawl = Crawl(client, CrawlerConfig(url=&#39;https://web-scraping.dev&#39;, search=True)).crawl().wait()
             for hit in crawl.search(&#39;pricing&#39;, limit=5):
                 print(hit.rank, hit.url)
             ```
@@ -3012,7 +3048,7 @@ class ClassifyResult:
         Example:
             ```python
             # Get HTML content for a specific URL
-            content = crawl.read(&#39;https://example.com/page1&#39;)
+            content = crawl.read(&#39;https://web-scraping.dev/page1&#39;)
             if content:
                 print(f&#34;URL: {content.url}&#34;)
                 print(f&#34;Status: {content.status_code}&#34;)
@@ -3020,12 +3056,12 @@ class ClassifyResult:
                 print(content.content)
 
             # Get markdown content
-            content = crawl.read(&#39;https://example.com/page1&#39;, format=&#39;markdown&#39;)
+            content = crawl.read(&#39;https://web-scraping.dev/page1&#39;, format=&#39;markdown&#39;)
             if content:
                 print(content.content)
 
             # Check if URL was crawled
-            if crawl.read(&#39;https://example.com/missing&#39;) is None:
+            if crawl.read(&#39;https://web-scraping.dev/missing&#39;) is None:
                 print(&#34;URL not found in crawl results&#34;)
             ```
         &#34;&#34;&#34;
@@ -3127,7 +3163,7 @@ class ClassifyResult:
 
         Args:
             pattern: URL pattern with wildcards (* matches any characters, ? matches one)
-                    Examples: &#34;/products?page=*&#34;, &#34;https://example.com/*/detail&#34;, &#34;*/product/*&#34;
+                    Examples: &#34;/products?page=*&#34;, &#34;https://web-scraping.dev/*/detail&#34;, &#34;*/product/*&#34;
             format: Content format to retrieve
 
         Yields:
@@ -3147,7 +3183,7 @@ class ClassifyResult:
             # Pattern matching examples:
             # &#34;/products?page=*&#34; matches /products?page=1, /products?page=2, etc.
             # &#34;*/product/*&#34; matches any URL with /product/ in the path
-            # &#34;https://example.com/page?&#34; matches https://example.com/page1, page2, etc.
+            # &#34;https://web-scraping.dev/page?&#34; matches https://web-scraping.dev/page1, page2, etc.
             ```
         &#34;&#34;&#34;
         if self._uuid is None:
@@ -3247,11 +3283,11 @@ class ClassifyResult:
         Returns:
             Dictionary mapping URLs to their content in requested formats:
             {
-                &#39;https://example.com/page1&#39;: {
+                &#39;https://web-scraping.dev/page1&#39;: {
                     &#39;markdown&#39;: &#39;# Page 1...&#39;,
                     &#39;text&#39;: &#39;Page 1...&#39;
                 },
-                &#39;https://example.com/page2&#39;: {
+                &#39;https://web-scraping.dev/page2&#39;: {
                     &#39;markdown&#39;: &#39;# Page 2...&#39;,
                     &#39;text&#39;: &#39;Page 2...&#39;
                 }
@@ -3260,7 +3296,7 @@ class ClassifyResult:
         Example:
             ```python
             # Get markdown and text for multiple URLs
-            urls = [&#39;https://example.com/page1&#39;, &#39;https://example.com/page2&#39;]
+            urls = [&#39;https://web-scraping.dev/page1&#39;, &#39;https://web-scraping.dev/page2&#39;]
             contents = crawl.read_batch(urls, formats=[&#39;markdown&#39;, &#39;text&#39;])
 
             for url, formats in contents.items():
@@ -3470,7 +3506,7 @@ convenient methods for managing its lifecycle.</p>
 <pre><code class="language-python">from scrapfly import ScrapflyClient, CrawlerConfig, Crawl
 
 client = ScrapflyClient(key='your-key')
-config = CrawlerConfig(url='https://example.com', page_limit=10)
+config = CrawlerConfig(url='https://web-scraping.dev', page_limit=10)
 
 # Create and start crawl
 crawl = Crawl(client, config)
@@ -3485,7 +3521,7 @@ for page in pages:
     print(f&quot;{page['url']}: {page['status_code']}&quot;)
 
 # Or read specific URLs
-html = crawl.read('https://example.com/page1', format='html')
+html = crawl.read('https://web-scraping.dev/page1', format='html')
 </code></pre>
 <p>Initialize a Crawl object</p>
 <dl>
@@ -3884,7 +3920,7 @@ after tokens have already been yielded.</dd>
     Example:
         ```python
         # Get HTML content for a specific URL
-        content = crawl.read(&#39;https://example.com/page1&#39;)
+        content = crawl.read(&#39;https://web-scraping.dev/page1&#39;)
         if content:
             print(f&#34;URL: {content.url}&#34;)
             print(f&#34;Status: {content.status_code}&#34;)
@@ -3892,12 +3928,12 @@ after tokens have already been yielded.</dd>
             print(content.content)
 
         # Get markdown content
-        content = crawl.read(&#39;https://example.com/page1&#39;, format=&#39;markdown&#39;)
+        content = crawl.read(&#39;https://web-scraping.dev/page1&#39;, format=&#39;markdown&#39;)
         if content:
             print(content.content)
 
         # Check if URL was crawled
-        if crawl.read(&#39;https://example.com/missing&#39;) is None:
+        if crawl.read(&#39;https://web-scraping.dev/missing&#39;) is None:
             print(&#34;URL not found in crawl results&#34;)
         ```
     &#34;&#34;&#34;
@@ -4003,7 +4039,7 @@ CrawlContent object with content and metadata, or None if URL not found</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get HTML content for a specific URL
-content = crawl.read('https://example.com/page1')
+content = crawl.read('https://web-scraping.dev/page1')
 if content:
     print(f&quot;URL: {content.url}&quot;)
     print(f&quot;Status: {content.status_code}&quot;)
@@ -4011,12 +4047,12 @@ if content:
     print(content.content)
 
 # Get markdown content
-content = crawl.read('https://example.com/page1', format='markdown')
+content = crawl.read('https://web-scraping.dev/page1', format='markdown')
 if content:
     print(content.content)
 
 # Check if URL was crawled
-if crawl.read('https://example.com/missing') is None:
+if crawl.read('https://web-scraping.dev/missing') is None:
     print(&quot;URL not found in crawl results&quot;)
 </code></pre></div>
 </dd>
@@ -4047,11 +4083,11 @@ if crawl.read('https://example.com/missing') is None:
     Returns:
         Dictionary mapping URLs to their content in requested formats:
         {
-            &#39;https://example.com/page1&#39;: {
+            &#39;https://web-scraping.dev/page1&#39;: {
                 &#39;markdown&#39;: &#39;# Page 1...&#39;,
                 &#39;text&#39;: &#39;Page 1...&#39;
             },
-            &#39;https://example.com/page2&#39;: {
+            &#39;https://web-scraping.dev/page2&#39;: {
                 &#39;markdown&#39;: &#39;# Page 2...&#39;,
                 &#39;text&#39;: &#39;Page 2...&#39;
             }
@@ -4060,7 +4096,7 @@ if crawl.read('https://example.com/missing') is None:
     Example:
         ```python
         # Get markdown and text for multiple URLs
-        urls = [&#39;https://example.com/page1&#39;, &#39;https://example.com/page2&#39;]
+        urls = [&#39;https://web-scraping.dev/page1&#39;, &#39;https://web-scraping.dev/page2&#39;]
         contents = crawl.read_batch(urls, formats=[&#39;markdown&#39;, &#39;text&#39;])
 
         for url, formats in contents.items():
@@ -4208,11 +4244,11 @@ If None, defaults to ['html']</dd>
 -----=
 Dictionary mapping URLs to their content in requested formats:
 {
-'https://example.com/page1': {
+'https://web-scraping.dev/page1': {
 'markdown': '# Page 1&hellip;',
 'text': 'Page 1&hellip;'
 },
-'https://example.com/page2': {
+'https://web-scraping.dev/page2': {
 'markdown': '# Page 2&hellip;',
 'text': 'Page 2&hellip;'
 }
@@ -4220,7 +4256,7 @@ Dictionary mapping URLs to their content in requested formats:
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get markdown and text for multiple URLs
-urls = ['https://example.com/page1', 'https://example.com/page2']
+urls = ['https://web-scraping.dev/page1', 'https://web-scraping.dev/page2']
 contents = crawl.read_batch(urls, formats=['markdown', 'text'])
 
 for url, formats in contents.items():
@@ -4257,7 +4293,7 @@ for url, formats in contents.items():
 
     Args:
         pattern: URL pattern with wildcards (* matches any characters, ? matches one)
-                Examples: &#34;/products?page=*&#34;, &#34;https://example.com/*/detail&#34;, &#34;*/product/*&#34;
+                Examples: &#34;/products?page=*&#34;, &#34;https://web-scraping.dev/*/detail&#34;, &#34;*/product/*&#34;
         format: Content format to retrieve
 
     Yields:
@@ -4277,7 +4313,7 @@ for url, formats in contents.items():
         # Pattern matching examples:
         # &#34;/products?page=*&#34; matches /products?page=1, /products?page=2, etc.
         # &#34;*/product/*&#34; matches any URL with /product/ in the path
-        # &#34;https://example.com/page?&#34; matches https://example.com/page1, page2, etc.
+        # &#34;https://web-scraping.dev/page?&#34; matches https://web-scraping.dev/page1, page2, etc.
         ```
     &#34;&#34;&#34;
     if self._uuid is None:
@@ -4365,7 +4401,7 @@ for url, formats in contents.items():
 <dt>-----=</dt>
 <dt><strong><code>pattern</code></strong></dt>
 <dd>URL pattern with wildcards (* matches any characters, ? matches one)
-Examples: "/products?page=<em>", "https://example.com/</em>/detail", "<em>/product/</em>"</dd>
+Examples: "/products?page=<em>", "https://web-scraping.dev/</em>/detail", "<em>/product/</em>"</dd>
 <dt><strong><code>format</code></strong></dt>
 <dd>Content format to retrieve</dd>
 </dl>
@@ -4386,7 +4422,7 @@ for content in crawl.read_iter(pattern=&quot;*/detail/*&quot;):
 # Pattern matching examples:
 # &quot;/products?page=*&quot; matches /products?page=1, /products?page=2, etc.
 # &quot;*/product/*&quot; matches any URL with /product/ in the path
-# &quot;https://example.com/page?&quot; matches &lt;https://example.com/page1,&gt; page2, etc.
+# &quot;https://web-scraping.dev/page?&quot; matches &lt;https://web-scraping.dev/page1,&gt; page2, etc.
 </code></pre></div>
 </dd>
 <dt id="scrapfly.Crawl.refresh_history"><code class="name flex">
@@ -4621,7 +4657,7 @@ CrawlerRefreshState</p>
 
     Example:
         ```python
-        crawl = Crawl(client, CrawlerConfig(url=&#39;https://example.com&#39;, search=True)).crawl().wait()
+        crawl = Crawl(client, CrawlerConfig(url=&#39;https://web-scraping.dev&#39;, search=True)).crawl().wait()
         for hit in crawl.search(&#39;pricing&#39;, limit=5):
             print(hit.rank, hit.url)
         ```
@@ -4675,7 +4711,7 @@ CrawlerSearchResponse</p>
 </dl>
 <p>Example
 -----=</p>
-<pre><code class="language-python">crawl = Crawl(client, CrawlerConfig(url='https://example.com', search=True)).crawl().wait()
+<pre><code class="language-python">crawl = Crawl(client, CrawlerConfig(url='https://web-scraping.dev', search=True)).crawl().wait()
 for hit in crawl.search('pricing', limit=5):
     print(hit.rank, hit.url)
 </code></pre></div>
@@ -5159,7 +5195,7 @@ for record in artifact.iter_responses():
     Example:
         ```python
         # Get content for a URL
-        content = crawl.read(&#39;https://example.com&#39;, format=&#39;markdown&#39;)
+        content = crawl.read(&#39;https://web-scraping.dev&#39;, format=&#39;markdown&#39;)
 
         print(f&#34;URL: {content.url}&#34;)
         print(f&#34;Status: {content.status_code}&#34;)
@@ -5264,7 +5300,7 @@ Similar to ScrapeApiResponse but for crawler results.</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get content for a URL
-content = crawl.read('https://example.com', format='markdown')
+content = crawl.read('https://web-scraping.dev', format='markdown')
 
 print(f&quot;URL: {content.url}&quot;)
 print(f&quot;Status: {content.status_code}&quot;)
@@ -5814,7 +5850,7 @@ For HAR: iterates through all entries (HAR only contains responses)</p>
         from scrapfly import ScrapflyClient, CrawlerConfig
         client = ScrapflyClient(key=&#39;YOUR_API_KEY&#39;)
         config = CrawlerConfig(
-            url=&#39;https://example.com&#39;,
+            url=&#39;https://web-scraping.dev&#39;,
             page_limit=100,
             max_depth=3,
             content_formats=[&#39;markdown&#39;, &#39;html&#39;]
@@ -6186,7 +6222,7 @@ configuration, content extraction, and artifact storage.</p>
 <pre><code class="language-python">from scrapfly import ScrapflyClient, CrawlerConfig
 client = ScrapflyClient(key='YOUR_API_KEY')
 config = CrawlerConfig(
-    url='https://example.com',
+    url='https://web-scraping.dev',
     page_limit=100,
     max_depth=3,
     content_formats=['markdown', 'html']
@@ -8127,8 +8163,14 @@ immediately that the API contract changed.</p>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8189,8 +8231,14 @@ or <code>None</code> while the job is still in <code>PENDING</code>.</dd>
 <dd>Unix epoch seconds when the crawler reached a terminal state,
 or <code>None</code> while still running.</dd>
 <dt><strong><code>stop_reason</code></strong></dt>
-<dd>Reason for stop (<code>page_limit</code>, <code>max_duration</code>, etc.),
-or <code>None</code> while still running.</dd>
+<dd>Why the crawl stopped, or <code>None</code> while still running:
+<code>backlog_empty</code> or <code>retry_backlog_only</code> when it crawled
+everything, a limit (<code>page_limit</code>, <code>max_duration_reached</code>,
+<code>max_api_credit</code>), <code>crawler_error</code>, <code>seed_url_failed</code>,
+<code>user_cancelled</code>, and so on. A stop on a limit or on
+<code>crawler_error</code> after a visited page keeps its pages and ends
+with <code>is_success</code> true; a stop on <code>max_api_credit</code> is a
+success.</dd>
 </dl></div>
 <h3>Instance variables</h3>
 <dl>
@@ -8220,8 +8268,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8282,8 +8336,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8344,8 +8404,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8406,8 +8472,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8468,8 +8540,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8530,8 +8608,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8592,8 +8676,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8654,8 +8744,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8716,8 +8812,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -8778,8 +8880,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -12158,6 +12266,81 @@ this dataclass or the equivalent keyword arguments interchangeably.</p></div>
 </dd>
 </dl>
 </dd>
+<dt id="scrapfly.NetworkPolicy"><code class="flex name class">
+<span>class <span class="ident">NetworkPolicy</span></span>
+<span>(</span><span>*, allow: List[str] | None = None, block: List[str] | None = None)</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">class NetworkPolicy:
+    &#34;&#34;&#34;Domains (including subdomains) and IP addresses a Cloud Browser session may allow or block.
+
+    Adding an allow rule blocks every unmatched host.
+    &#34;&#34;&#34;
+
+    def __init__(self, *, allow: Optional[List[str]] = None, block: Optional[List[str]] = None):
+        self._rules: Dict[str, List[str]] = {}
+        for action, hosts in ((&#39;allow&#39;, allow), (&#39;block&#39;, block)):
+            if hosts is None:
+                continue
+            if not isinstance(hosts, list):
+                raise ValueError(&#39;Network policy hosts must be a list&#39;)
+            if any(not isinstance(host, str) or not host.strip() for host in hosts):
+                raise ValueError(&#39;A network policy host must be a non-empty string&#39;)
+            if hosts:
+                self._rules[action] = list(hosts)
+
+    @classmethod
+    def allow(cls, host: str, *hosts: str) -&gt; &#39;NetworkPolicy&#39;:
+        return cls(allow=[host, *hosts])
+
+    @classmethod
+    def block(cls, host: str, *hosts: str) -&gt; &#39;NetworkPolicy&#39;:
+        return cls(block=[host, *hosts])
+
+    def __bool__(self) -&gt; bool:
+        return bool(self._rules)
+
+    def to_dict(self) -&gt; Dict[str, List[str]]:
+        return {action: list(hosts) for action, hosts in self._rules.items()}</code></pre>
+</details>
+<div class="desc"><p>Domains (including subdomains) and IP addresses a Cloud Browser session may allow or block.</p>
+<p>Adding an allow rule blocks every unmatched host.</p></div>
+<h3>Static methods</h3>
+<dl>
+<dt id="scrapfly.NetworkPolicy.allow"><code class="name flex">
+<span>def <span class="ident">allow</span></span>(<span>host: str, *hosts: str) ‑> <a title="scrapfly.browser_config.NetworkPolicy" href="browser_config.html#scrapfly.browser_config.NetworkPolicy">NetworkPolicy</a></span>
+</code></dt>
+<dd>
+<div class="desc"></div>
+</dd>
+<dt id="scrapfly.NetworkPolicy.block"><code class="name flex">
+<span>def <span class="ident">block</span></span>(<span>host: str, *hosts: str) ‑> <a title="scrapfly.browser_config.NetworkPolicy" href="browser_config.html#scrapfly.browser_config.NetworkPolicy">NetworkPolicy</a></span>
+</code></dt>
+<dd>
+<div class="desc"></div>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="scrapfly.NetworkPolicy.to_dict"><code class="name flex">
+<span>def <span class="ident">to_dict</span></span>(<span>self) ‑> Dict[str, List[str]]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def to_dict(self) -&gt; Dict[str, List[str]]:
+    return {action: list(hosts) for action, hosts in self._rules.items()}</code></pre>
+</details>
+<div class="desc"></div>
+</dd>
+</dl>
+</dd>
 <dt id="scrapfly.OperatingSystem"><code class="flex name class">
 <span>class <span class="ident">OperatingSystem</span></span>
 <span>(</span><span>*args, **kwds)</span>
@@ -12839,12 +13022,13 @@ drive the cadence. All times are interpreted in UTC server-side.</p></div>
             }
 
             if &#39;X-Scrapfly-Reject-Code&#39; in self.response.headers:
+                retryable = self.response.headers.get(&#39;X-Scrapfly-Reject-Retryable&#39;, &#39;&#39;).strip().lower()
                 api_result[&#39;result&#39;][&#39;error&#39;] = {
                     &#39;code&#39;: self.response.headers[&#39;X-Scrapfly-Reject-Code&#39;],
                     &#39;http_code&#39;: int(self.response.headers[&#39;X-Scrapfly-Reject-Http-Code&#39;]),
                     &#39;message&#39;: self.response.headers[&#39;X-Scrapfly-Reject-Description&#39;],
                     &#39;error_id&#39;: self.response.headers[&#39;X-Scrapfly-Reject-ID&#39;],
-                    &#39;retryable&#39;: True if self.response.headers[&#39;X-Scrapfly-Reject-Retryable&#39;] == &#39;yes&#39; else False,
+                    &#39;retryable&#39;: retryable in (&#39;true&#39;, &#39;yes&#39;),
                     &#39;doc_url&#39;: &#39;&#39;,
                     &#39;links&#39;: {}
                 }
@@ -13032,16 +13216,7 @@ drive the cadence. All times are interpreted in UTC server-side.</p></div>
                         expires = None
 
                     if expires:
-                        try:
-                            expires = parse(expires).timestamp()
-                        except ValueError:
-                            expires = None
-
-                    if type(expires) == str:
-                        if &#39;.&#39; in expires:
-                            expires = float(expires)
-                        else:
-                            expires = int(expires)
+                        expires = parse_cookie_expires(expires)
 
                     response.cookies.set_cookie(Cookie(
                         version=cookie.get(&#39;version&#39;) if cookie.get(&#39;version&#39;) else None,
@@ -13491,16 +13666,7 @@ def upstream_status_code(self) -&gt; Optional[int]:
                     expires = None
 
                 if expires:
-                    try:
-                        expires = parse(expires).timestamp()
-                    except ValueError:
-                        expires = None
-
-                if type(expires) == str:
-                    if &#39;.&#39; in expires:
-                        expires = float(expires)
-                    else:
-                        expires = int(expires)
+                    expires = parse_cookie_expires(expires)
 
                 response.cookies.set_cookie(Cookie(
                     version=cookie.get(&#39;version&#39;) if cookie.get(&#39;version&#39;) else None,
@@ -17437,6 +17603,7 @@ HTTP transaction or metadata.</p></div>
 <li><code><a title="scrapfly.browser_downloads" href="browser_downloads.html">scrapfly.browser_downloads</a></code></li>
 <li><code><a title="scrapfly.classify" href="classify.html">scrapfly.classify</a></code></li>
 <li><code><a title="scrapfly.client" href="client.html">scrapfly.client</a></code></li>
+<li><code><a title="scrapfly.cookie_utils" href="cookie_utils.html">scrapfly.cookie_utils</a></code></li>
 <li><code><a title="scrapfly.crawler" href="crawler/index.html">scrapfly.crawler</a></code></li>
 <li><code><a title="scrapfly.errors" href="errors.html">scrapfly.errors</a></code></li>
 <li><code><a title="scrapfly.extraction_config" href="extraction_config.html">scrapfly.extraction_config</a></code></li>
@@ -18009,6 +18176,14 @@ HTTP transaction or metadata.</p></div>
 <ul class="">
 <li><code><a title="scrapfly.ListSchedulesOptions.kind" href="#scrapfly.ListSchedulesOptions.kind">kind</a></code></li>
 <li><code><a title="scrapfly.ListSchedulesOptions.status" href="#scrapfly.ListSchedulesOptions.status">status</a></code></li>
+</ul>
+</li>
+<li>
+<h4><code><a title="scrapfly.NetworkPolicy" href="#scrapfly.NetworkPolicy">NetworkPolicy</a></code></h4>
+<ul class="">
+<li><code><a title="scrapfly.NetworkPolicy.allow" href="#scrapfly.NetworkPolicy.allow">allow</a></code></li>
+<li><code><a title="scrapfly.NetworkPolicy.block" href="#scrapfly.NetworkPolicy.block">block</a></code></li>
+<li><code><a title="scrapfly.NetworkPolicy.to_dict" href="#scrapfly.NetworkPolicy.to_dict">to_dict</a></code></li>
 </ul>
 </li>
 <li>

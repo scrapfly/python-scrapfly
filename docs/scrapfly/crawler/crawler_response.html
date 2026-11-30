@@ -1772,8 +1772,14 @@ immediately that the API contract changed.</p>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -1834,8 +1840,14 @@ or <code>None</code> while the job is still in <code>PENDING</code>.</dd>
 <dd>Unix epoch seconds when the crawler reached a terminal state,
 or <code>None</code> while still running.</dd>
 <dt><strong><code>stop_reason</code></strong></dt>
-<dd>Reason for stop (<code>page_limit</code>, <code>max_duration</code>, etc.),
-or <code>None</code> while still running.</dd>
+<dd>Why the crawl stopped, or <code>None</code> while still running:
+<code>backlog_empty</code> or <code>retry_backlog_only</code> when it crawled
+everything, a limit (<code>page_limit</code>, <code>max_duration_reached</code>,
+<code>max_api_credit</code>), <code>crawler_error</code>, <code>seed_url_failed</code>,
+<code>user_cancelled</code>, and so on. A stop on a limit or on
+<code>crawler_error</code> after a visited page keeps its pages and ends
+with <code>is_success</code> true; a stop on <code>max_api_credit</code> is a
+success.</dd>
 </dl></div>
 <h3>Instance variables</h3>
 <dl>
@@ -1865,8 +1877,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -1927,8 +1945,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -1989,8 +2013,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2051,8 +2081,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2113,8 +2149,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2175,8 +2217,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2237,8 +2285,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2299,8 +2353,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2361,8 +2421,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -2423,8 +2489,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (

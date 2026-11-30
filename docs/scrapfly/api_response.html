@@ -1108,12 +1108,13 @@ their corresponding <code>float</code> values, which is outside the JSON spec.</
             }
 
             if &#39;X-Scrapfly-Reject-Code&#39; in self.response.headers:
+                retryable = self.response.headers.get(&#39;X-Scrapfly-Reject-Retryable&#39;, &#39;&#39;).strip().lower()
                 api_result[&#39;result&#39;][&#39;error&#39;] = {
                     &#39;code&#39;: self.response.headers[&#39;X-Scrapfly-Reject-Code&#39;],
                     &#39;http_code&#39;: int(self.response.headers[&#39;X-Scrapfly-Reject-Http-Code&#39;]),
                     &#39;message&#39;: self.response.headers[&#39;X-Scrapfly-Reject-Description&#39;],
                     &#39;error_id&#39;: self.response.headers[&#39;X-Scrapfly-Reject-ID&#39;],
-                    &#39;retryable&#39;: True if self.response.headers[&#39;X-Scrapfly-Reject-Retryable&#39;] == &#39;yes&#39; else False,
+                    &#39;retryable&#39;: retryable in (&#39;true&#39;, &#39;yes&#39;),
                     &#39;doc_url&#39;: &#39;&#39;,
                     &#39;links&#39;: {}
                 }
@@ -1301,16 +1302,7 @@ their corresponding <code>float</code> values, which is outside the JSON spec.</
                         expires = None
 
                     if expires:
-                        try:
-                            expires = parse(expires).timestamp()
-                        except ValueError:
-                            expires = None
-
-                    if type(expires) == str:
-                        if &#39;.&#39; in expires:
-                            expires = float(expires)
-                        else:
-                            expires = int(expires)
+                        expires = parse_cookie_expires(expires)
 
                     response.cookies.set_cookie(Cookie(
                         version=cookie.get(&#39;version&#39;) if cookie.get(&#39;version&#39;) else None,
@@ -1760,16 +1752,7 @@ def upstream_status_code(self) -&gt; Optional[int]:
                     expires = None
 
                 if expires:
-                    try:
-                        expires = parse(expires).timestamp()
-                    except ValueError:
-                        expires = None
-
-                if type(expires) == str:
-                    if &#39;.&#39; in expires:
-                        expires = float(expires)
-                    else:
-                        expires = int(expires)
+                    expires = parse_cookie_expires(expires)
 
                 response.cookies.set_cookie(Cookie(
                     version=cookie.get(&#39;version&#39;) if cookie.get(&#39;version&#39;) else None,

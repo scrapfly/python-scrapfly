@@ -93,6 +93,10 @@ el.replaceWith(d);
         spider = self._spider(spider)
         delay = 1
 
+        # A read timeout of AsyncScrapflyClient is raised, not retried.
+        if isinstance(exception, httpx.ReadTimeout):
+            raise exception
+
         # ResponseNeverReceived from Twisted&#39;s HTTP client, TransportError from AsyncScrapflyClient&#39;s.
         if isinstance(exception, (ResponseNeverReceived, httpx.TransportError)):
             return await self._retried(spider.retry(request, exception, delay))
@@ -151,6 +155,10 @@ el.replaceWith(d);
 <pre><code class="python">async def process_exception(self, request, exception:Union[str, Exception], spider:Optional[ScrapflySpider] = None):
     spider = self._spider(spider)
     delay = 1
+
+    # A read timeout of AsyncScrapflyClient is raised, not retried.
+    if isinstance(exception, httpx.ReadTimeout):
+        raise exception
 
     # ResponseNeverReceived from Twisted&#39;s HTTP client, TransportError from AsyncScrapflyClient&#39;s.
     if isinstance(exception, (ResponseNeverReceived, httpx.TransportError)):

@@ -350,7 +350,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
         from scrapfly import ScrapflyClient, CrawlerConfig, Crawl
 
         client = ScrapflyClient(key=&#39;your-key&#39;)
-        config = CrawlerConfig(url=&#39;https://example.com&#39;, page_limit=10)
+        config = CrawlerConfig(url=&#39;https://web-scraping.dev&#39;, page_limit=10)
 
         # Create and start crawl
         crawl = Crawl(client, config)
@@ -365,7 +365,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
             print(f&#34;{page[&#39;url&#39;]}: {page[&#39;status_code&#39;]}&#34;)
 
         # Or read specific URLs
-        html = crawl.read(&#39;https://example.com/page1&#39;, format=&#39;html&#39;)
+        html = crawl.read(&#39;https://web-scraping.dev/page1&#39;, format=&#39;html&#39;)
         ```
     &#34;&#34;&#34;
 
@@ -655,7 +655,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
 
         Example:
             ```python
-            crawl = Crawl(client, CrawlerConfig(url=&#39;https://example.com&#39;, search=True)).crawl().wait()
+            crawl = Crawl(client, CrawlerConfig(url=&#39;https://web-scraping.dev&#39;, search=True)).crawl().wait()
             for hit in crawl.search(&#39;pricing&#39;, limit=5):
                 print(hit.rank, hit.url)
             ```
@@ -948,7 +948,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
         Example:
             ```python
             # Get HTML content for a specific URL
-            content = crawl.read(&#39;https://example.com/page1&#39;)
+            content = crawl.read(&#39;https://web-scraping.dev/page1&#39;)
             if content:
                 print(f&#34;URL: {content.url}&#34;)
                 print(f&#34;Status: {content.status_code}&#34;)
@@ -956,12 +956,12 @@ decode: answer it as a bad request, any sender can post one.</dd>
                 print(content.content)
 
             # Get markdown content
-            content = crawl.read(&#39;https://example.com/page1&#39;, format=&#39;markdown&#39;)
+            content = crawl.read(&#39;https://web-scraping.dev/page1&#39;, format=&#39;markdown&#39;)
             if content:
                 print(content.content)
 
             # Check if URL was crawled
-            if crawl.read(&#39;https://example.com/missing&#39;) is None:
+            if crawl.read(&#39;https://web-scraping.dev/missing&#39;) is None:
                 print(&#34;URL not found in crawl results&#34;)
             ```
         &#34;&#34;&#34;
@@ -1063,7 +1063,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
 
         Args:
             pattern: URL pattern with wildcards (* matches any characters, ? matches one)
-                    Examples: &#34;/products?page=*&#34;, &#34;https://example.com/*/detail&#34;, &#34;*/product/*&#34;
+                    Examples: &#34;/products?page=*&#34;, &#34;https://web-scraping.dev/*/detail&#34;, &#34;*/product/*&#34;
             format: Content format to retrieve
 
         Yields:
@@ -1083,7 +1083,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
             # Pattern matching examples:
             # &#34;/products?page=*&#34; matches /products?page=1, /products?page=2, etc.
             # &#34;*/product/*&#34; matches any URL with /product/ in the path
-            # &#34;https://example.com/page?&#34; matches https://example.com/page1, page2, etc.
+            # &#34;https://web-scraping.dev/page?&#34; matches https://web-scraping.dev/page1, page2, etc.
             ```
         &#34;&#34;&#34;
         if self._uuid is None:
@@ -1183,11 +1183,11 @@ decode: answer it as a bad request, any sender can post one.</dd>
         Returns:
             Dictionary mapping URLs to their content in requested formats:
             {
-                &#39;https://example.com/page1&#39;: {
+                &#39;https://web-scraping.dev/page1&#39;: {
                     &#39;markdown&#39;: &#39;# Page 1...&#39;,
                     &#39;text&#39;: &#39;Page 1...&#39;
                 },
-                &#39;https://example.com/page2&#39;: {
+                &#39;https://web-scraping.dev/page2&#39;: {
                     &#39;markdown&#39;: &#39;# Page 2...&#39;,
                     &#39;text&#39;: &#39;Page 2...&#39;
                 }
@@ -1196,7 +1196,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
         Example:
             ```python
             # Get markdown and text for multiple URLs
-            urls = [&#39;https://example.com/page1&#39;, &#39;https://example.com/page2&#39;]
+            urls = [&#39;https://web-scraping.dev/page1&#39;, &#39;https://web-scraping.dev/page2&#39;]
             contents = crawl.read_batch(urls, formats=[&#39;markdown&#39;, &#39;text&#39;])
 
             for url, formats in contents.items():
@@ -1406,7 +1406,7 @@ convenient methods for managing its lifecycle.</p>
 <pre><code class="language-python">from scrapfly import ScrapflyClient, CrawlerConfig, Crawl
 
 client = ScrapflyClient(key='your-key')
-config = CrawlerConfig(url='https://example.com', page_limit=10)
+config = CrawlerConfig(url='https://web-scraping.dev', page_limit=10)
 
 # Create and start crawl
 crawl = Crawl(client, config)
@@ -1421,7 +1421,7 @@ for page in pages:
     print(f&quot;{page['url']}: {page['status_code']}&quot;)
 
 # Or read specific URLs
-html = crawl.read('https://example.com/page1', format='html')
+html = crawl.read('https://web-scraping.dev/page1', format='html')
 </code></pre>
 <p>Initialize a Crawl object</p>
 <dl>
@@ -1820,7 +1820,7 @@ after tokens have already been yielded.</dd>
     Example:
         ```python
         # Get HTML content for a specific URL
-        content = crawl.read(&#39;https://example.com/page1&#39;)
+        content = crawl.read(&#39;https://web-scraping.dev/page1&#39;)
         if content:
             print(f&#34;URL: {content.url}&#34;)
             print(f&#34;Status: {content.status_code}&#34;)
@@ -1828,12 +1828,12 @@ after tokens have already been yielded.</dd>
             print(content.content)
 
         # Get markdown content
-        content = crawl.read(&#39;https://example.com/page1&#39;, format=&#39;markdown&#39;)
+        content = crawl.read(&#39;https://web-scraping.dev/page1&#39;, format=&#39;markdown&#39;)
         if content:
             print(content.content)
 
         # Check if URL was crawled
-        if crawl.read(&#39;https://example.com/missing&#39;) is None:
+        if crawl.read(&#39;https://web-scraping.dev/missing&#39;) is None:
             print(&#34;URL not found in crawl results&#34;)
         ```
     &#34;&#34;&#34;
@@ -1939,7 +1939,7 @@ CrawlContent object with content and metadata, or None if URL not found</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get HTML content for a specific URL
-content = crawl.read('https://example.com/page1')
+content = crawl.read('https://web-scraping.dev/page1')
 if content:
     print(f&quot;URL: {content.url}&quot;)
     print(f&quot;Status: {content.status_code}&quot;)
@@ -1947,12 +1947,12 @@ if content:
     print(content.content)
 
 # Get markdown content
-content = crawl.read('https://example.com/page1', format='markdown')
+content = crawl.read('https://web-scraping.dev/page1', format='markdown')
 if content:
     print(content.content)
 
 # Check if URL was crawled
-if crawl.read('https://example.com/missing') is None:
+if crawl.read('https://web-scraping.dev/missing') is None:
     print(&quot;URL not found in crawl results&quot;)
 </code></pre></div>
 </dd>
@@ -1983,11 +1983,11 @@ if crawl.read('https://example.com/missing') is None:
     Returns:
         Dictionary mapping URLs to their content in requested formats:
         {
-            &#39;https://example.com/page1&#39;: {
+            &#39;https://web-scraping.dev/page1&#39;: {
                 &#39;markdown&#39;: &#39;# Page 1...&#39;,
                 &#39;text&#39;: &#39;Page 1...&#39;
             },
-            &#39;https://example.com/page2&#39;: {
+            &#39;https://web-scraping.dev/page2&#39;: {
                 &#39;markdown&#39;: &#39;# Page 2...&#39;,
                 &#39;text&#39;: &#39;Page 2...&#39;
             }
@@ -1996,7 +1996,7 @@ if crawl.read('https://example.com/missing') is None:
     Example:
         ```python
         # Get markdown and text for multiple URLs
-        urls = [&#39;https://example.com/page1&#39;, &#39;https://example.com/page2&#39;]
+        urls = [&#39;https://web-scraping.dev/page1&#39;, &#39;https://web-scraping.dev/page2&#39;]
         contents = crawl.read_batch(urls, formats=[&#39;markdown&#39;, &#39;text&#39;])
 
         for url, formats in contents.items():
@@ -2144,11 +2144,11 @@ If None, defaults to ['html']</dd>
 -----=
 Dictionary mapping URLs to their content in requested formats:
 {
-'https://example.com/page1': {
+'https://web-scraping.dev/page1': {
 'markdown': '# Page 1&hellip;',
 'text': 'Page 1&hellip;'
 },
-'https://example.com/page2': {
+'https://web-scraping.dev/page2': {
 'markdown': '# Page 2&hellip;',
 'text': 'Page 2&hellip;'
 }
@@ -2156,7 +2156,7 @@ Dictionary mapping URLs to their content in requested formats:
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get markdown and text for multiple URLs
-urls = ['https://example.com/page1', 'https://example.com/page2']
+urls = ['https://web-scraping.dev/page1', 'https://web-scraping.dev/page2']
 contents = crawl.read_batch(urls, formats=['markdown', 'text'])
 
 for url, formats in contents.items():
@@ -2193,7 +2193,7 @@ for url, formats in contents.items():
 
     Args:
         pattern: URL pattern with wildcards (* matches any characters, ? matches one)
-                Examples: &#34;/products?page=*&#34;, &#34;https://example.com/*/detail&#34;, &#34;*/product/*&#34;
+                Examples: &#34;/products?page=*&#34;, &#34;https://web-scraping.dev/*/detail&#34;, &#34;*/product/*&#34;
         format: Content format to retrieve
 
     Yields:
@@ -2213,7 +2213,7 @@ for url, formats in contents.items():
         # Pattern matching examples:
         # &#34;/products?page=*&#34; matches /products?page=1, /products?page=2, etc.
         # &#34;*/product/*&#34; matches any URL with /product/ in the path
-        # &#34;https://example.com/page?&#34; matches https://example.com/page1, page2, etc.
+        # &#34;https://web-scraping.dev/page?&#34; matches https://web-scraping.dev/page1, page2, etc.
         ```
     &#34;&#34;&#34;
     if self._uuid is None:
@@ -2301,7 +2301,7 @@ for url, formats in contents.items():
 <dt>-----=</dt>
 <dt><strong><code>pattern</code></strong></dt>
 <dd>URL pattern with wildcards (* matches any characters, ? matches one)
-Examples: "/products?page=<em>", "https://example.com/</em>/detail", "<em>/product/</em>"</dd>
+Examples: "/products?page=<em>", "https://web-scraping.dev/</em>/detail", "<em>/product/</em>"</dd>
 <dt><strong><code>format</code></strong></dt>
 <dd>Content format to retrieve</dd>
 </dl>
@@ -2322,7 +2322,7 @@ for content in crawl.read_iter(pattern=&quot;*/detail/*&quot;):
 # Pattern matching examples:
 # &quot;/products?page=*&quot; matches /products?page=1, /products?page=2, etc.
 # &quot;*/product/*&quot; matches any URL with /product/ in the path
-# &quot;https://example.com/page?&quot; matches &lt;https://example.com/page1,&gt; page2, etc.
+# &quot;https://web-scraping.dev/page?&quot; matches &lt;https://web-scraping.dev/page1,&gt; page2, etc.
 </code></pre></div>
 </dd>
 <dt id="scrapfly.crawler.Crawl.refresh_history"><code class="name flex">
@@ -2557,7 +2557,7 @@ CrawlerRefreshState</p>
 
     Example:
         ```python
-        crawl = Crawl(client, CrawlerConfig(url=&#39;https://example.com&#39;, search=True)).crawl().wait()
+        crawl = Crawl(client, CrawlerConfig(url=&#39;https://web-scraping.dev&#39;, search=True)).crawl().wait()
         for hit in crawl.search(&#39;pricing&#39;, limit=5):
             print(hit.rank, hit.url)
         ```
@@ -2611,7 +2611,7 @@ CrawlerSearchResponse</p>
 </dl>
 <p>Example
 -----=</p>
-<pre><code class="language-python">crawl = Crawl(client, CrawlerConfig(url='https://example.com', search=True)).crawl().wait()
+<pre><code class="language-python">crawl = Crawl(client, CrawlerConfig(url='https://web-scraping.dev', search=True)).crawl().wait()
 for hit in crawl.search('pricing', limit=5):
     print(hit.rank, hit.url)
 </code></pre></div>
@@ -3095,7 +3095,7 @@ for record in artifact.iter_responses():
     Example:
         ```python
         # Get content for a URL
-        content = crawl.read(&#39;https://example.com&#39;, format=&#39;markdown&#39;)
+        content = crawl.read(&#39;https://web-scraping.dev&#39;, format=&#39;markdown&#39;)
 
         print(f&#34;URL: {content.url}&#34;)
         print(f&#34;Status: {content.status_code}&#34;)
@@ -3200,7 +3200,7 @@ Similar to ScrapeApiResponse but for crawler results.</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get content for a URL
-content = crawl.read('https://example.com', format='markdown')
+content = crawl.read('https://web-scraping.dev', format='markdown')
 
 print(f&quot;URL: {content.url}&quot;)
 print(f&quot;Status: {content.status_code}&quot;)
@@ -3750,7 +3750,7 @@ For HAR: iterates through all entries (HAR only contains responses)</p>
         from scrapfly import ScrapflyClient, CrawlerConfig
         client = ScrapflyClient(key=&#39;YOUR_API_KEY&#39;)
         config = CrawlerConfig(
-            url=&#39;https://example.com&#39;,
+            url=&#39;https://web-scraping.dev&#39;,
             page_limit=100,
             max_depth=3,
             content_formats=[&#39;markdown&#39;, &#39;html&#39;]
@@ -4122,7 +4122,7 @@ configuration, content extraction, and artifact storage.</p>
 <pre><code class="language-python">from scrapfly import ScrapflyClient, CrawlerConfig
 client = ScrapflyClient(key='YOUR_API_KEY')
 config = CrawlerConfig(
-    url='https://example.com',
+    url='https://web-scraping.dev',
     page_limit=100,
     max_depth=3,
     content_formats=['markdown', 'html']
@@ -5915,8 +5915,14 @@ immediately that the API contract changed.</p>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -5977,8 +5983,14 @@ or <code>None</code> while the job is still in <code>PENDING</code>.</dd>
 <dd>Unix epoch seconds when the crawler reached a terminal state,
 or <code>None</code> while still running.</dd>
 <dt><strong><code>stop_reason</code></strong></dt>
-<dd>Reason for stop (<code>page_limit</code>, <code>max_duration</code>, etc.),
-or <code>None</code> while still running.</dd>
+<dd>Why the crawl stopped, or <code>None</code> while still running:
+<code>backlog_empty</code> or <code>retry_backlog_only</code> when it crawled
+everything, a limit (<code>page_limit</code>, <code>max_duration_reached</code>,
+<code>max_api_credit</code>), <code>crawler_error</code>, <code>seed_url_failed</code>,
+<code>user_cancelled</code>, and so on. A stop on a limit or on
+<code>crawler_error</code> after a visited page keeps its pages and ends
+with <code>is_success</code> true; a stop on <code>max_api_credit</code> is a
+success.</dd>
 </dl></div>
 <h3>Instance variables</h3>
 <dl>
@@ -6008,8 +6020,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6070,8 +6088,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6132,8 +6156,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6194,8 +6224,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6256,8 +6292,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6318,8 +6360,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6380,8 +6428,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6442,8 +6496,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6504,8 +6564,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
@@ -6566,8 +6632,14 @@ or <code>None</code> while still running.</dd>
             or ``None`` while the job is still in ``PENDING``.
         stop_time: Unix epoch seconds when the crawler reached a terminal state,
             or ``None`` while still running.
-        stop_reason: Reason for stop (``page_limit``, ``max_duration``, etc.),
-            or ``None`` while still running.
+        stop_reason: Why the crawl stopped, or ``None`` while still running:
+            ``backlog_empty`` or ``retry_backlog_only`` when it crawled
+            everything, a limit (``page_limit``, ``max_duration_reached``,
+            ``max_api_credit``), ``crawler_error``, ``seed_url_failed``,
+            ``user_cancelled``, and so on. A stop on a limit or on
+            ``crawler_error`` after a visited page keeps its pages and ends
+            with ``is_success`` true; a stop on ``max_api_credit`` is a
+            success.
     &#34;&#34;&#34;
 
     __slots__ = (
