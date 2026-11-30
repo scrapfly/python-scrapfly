@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (2026-11-30)
 
 ### Breaking changes
 
@@ -19,10 +19,14 @@
   the `speedups` and `webhook-server` extras, `flask>=2.3.3` in `webhook-server` (older Flask does not run on
   Werkzeug 3).
   To do: if you pin one of them lower, raise the pin.
+- `python-dateutil` is no longer a dependency. A cookie's `Expires` date is read as browsers read it (RFC 6265): a
+  date in another format, such as ISO 8601, leaves the cookie without an expiry.
+  To do: if your code imports `dateutil`, install `python-dateutil` yourself.
 
 ### Added
 
 - Python 3.15 support.
+- `BrowserConfig(share_cdp=True)` joins an existing named session in a new tab.
 
 ### Fixed
 
@@ -30,6 +34,8 @@
   error never reached Sentry. It reports through `new_scope()`, so on sentry-sdk 2 it no longer warns that
   `push_scope` is deprecated.
 - The source distribution no longer ships the tests.
+- The error of a failed HEAD scrape is retryable when `X-Scrapfly-Reject-Retryable` is `true`, as it was for `yes`
+  only.
 
 ## 1.0.0 (2026-11-15)
 
