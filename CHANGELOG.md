@@ -11,13 +11,25 @@
   `ScrapflyMiddleware` no longer retries a read timeout of `AsyncScrapflyClient`.
   To do: keep `web_scraping_api_read_timeout` above the scrape's `timeout`, or retry a `ReadTimeout` yourself if
   you need to.
+- `SentryReporter` needs sentry-sdk 2.0 or newer, which the new `sentry` extra installs: on sentry-sdk 1.x it raises
+  `ImportError` when it is created.
+  To do: `pip install "scrapfly-sdk[sentry]"`, or raise your sentry-sdk pin to 2.0 or newer.
+- The lowest versions allowed are ones the SDK runs on: `urllib3>=1.26.11` (1.26.0 to 1.26.4 do not import on
+  Python 3.12, and sentry-sdk 2.0 needs 1.26.11), `decorator>=4.2.1` (4.2.0 was never released), `msgpack>=1.0.0` in
+  the `speedups` and `webhook-server` extras, `flask>=2.3.3` in `webhook-server` (older Flask does not run on
+  Werkzeug 3).
+  To do: if you pin one of them lower, raise the pin.
+
+### Added
+
+- Python 3.15 support.
 
 ### Fixed
 
 - `SentryReporter` works with sentry-sdk 3: it raised `ImportError: cannot import name 'push_scope'`, and the scrape
-  error never reached Sentry. It reports through `new_scope()` on sentry-sdk 2 and 3, and through `push_scope()` on
-  sentry-sdk 1.x, so an app keeps the sentry-sdk version it pins. On sentry-sdk 2 it no longer warns that
+  error never reached Sentry. It reports through `new_scope()`, so on sentry-sdk 2 it no longer warns that
   `push_scope` is deprecated.
+- The source distribution no longer ships the tests.
 
 ## 1.0.0 (2026-11-15)
 

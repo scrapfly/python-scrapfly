@@ -1,4 +1,4 @@
-"""SentryReporter reports a scrape's tags and extras on its own event, on sentry-sdk 1.x, 2.x and 3.x, with no DeprecationWarning."""
+"""SentryReporter reports a scrape's tags and extras on its own event, on sentry-sdk 2.x and 3.x, with no DeprecationWarning, and refuses an older sentry-sdk."""
 
 import warnings
 
@@ -56,6 +56,13 @@ def test_the_tags_of_a_report_stay_on_its_own_event(events):
     assert "scrapfly_error_code" in report["tags"]
     assert "scrapfly_error_code" not in after.get("tags", {})
     assert "log_url" not in after.get("extra", {})
+
+
+def test_the_reporter_refuses_a_sentry_sdk_older_than_2(monkeypatch):
+    monkeypatch.delattr(sentry_sdk, "new_scope")
+
+    with pytest.raises(ImportError, match="sentry-sdk 2.0 or newer"):
+        SentryReporter()
 
 
 def test_a_report_emits_no_deprecation_warning(events):

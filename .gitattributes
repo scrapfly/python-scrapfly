@@ -1,1 +1,14 @@
-examples export-ignore
+# Left out of the archives GitHub builds of a commit or a tag: they hold the package, setup.py, setup.cfg, MANIFEST.in,
+# the README, the license and the changelog.
+/.env.example export-ignore
+/.gitattributes export-ignore
+/.github export-ignore
+/.gitignore export-ignore
+/.internal-refs-allow export-ignore
+/Makefile export-ignore
+/alias export-ignore
+/docs export-ignore
+/examples export-ignore
+/pytest.ini export-ignore
+/scripts export-ignore
+/tests export-ignore

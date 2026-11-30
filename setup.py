@@ -29,10 +29,10 @@ except IndexError:
     raise RuntimeError('Unable to determine version.')
 
 install_requires = [
-    'decorator>=4.2.0',
+    'decorator>=4.2.1',
     'requests>=2.25.0',
     'loguru>=0.5',
-    'urllib3>=1.26.0',
+    'urllib3>=1.26.11',
     'httpx>=0.27',
 ]
 
@@ -60,7 +60,7 @@ EXTRA_DEPENDENCIES = {
         'pdoc3',
         'pip',
         'colorama',
-        'sentry-sdk'
+        'sentry-sdk>=2.0.0',
     ],
     'scrapy': [
         'scrapy>=2.11.1'
@@ -74,17 +74,20 @@ EXTRA_DEPENDENCIES = {
     'speedups': [
         'brotli>=1.2.0; platform_python_implementation == "CPython"',
         'brotlicffi>=1.2.0.0; platform_python_implementation != "CPython"',
-        'msgpack',
+        'msgpack>=1.0.0',
         # urllib3 decodes zstd with compression.zstd or its backport, never zstandard.
         'backports.zstd>=1.0.0; python_version < "3.14"',
     ],
     'webhook-server': [
-        'flask',
+        'flask>=2.3.3',
         # The read path decodes whatever the webhook is configured to send, and the
         # dashboard offers brotli and msgpack; without these a valid delivery fails.
         'brotli>=1.2.0; platform_python_implementation == "CPython"',
         'brotlicffi>=1.2.0.0; platform_python_implementation != "CPython"',
-        'msgpack',
+        'msgpack>=1.0.0',
+    ],
+    'sentry': [
+        'sentry-sdk>=2.0.0',
     ],
     'concurrency': [],
     'browser': [
@@ -122,6 +125,7 @@ setup(
         'Programming Language :: Python :: 3.12',
         'Programming Language :: Python :: 3.13',
         'Programming Language :: Python :: 3.14',
+        'Programming Language :: Python :: 3.15',
         'Programming Language :: Python :: 3 :: Only',
         'Topic :: Software Development :: Libraries :: Python Modules',
         'Topic :: Internet'

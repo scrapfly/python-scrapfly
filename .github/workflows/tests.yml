@@ -6,51 +6,34 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  # Each Python supported, with the oldest and with the newest release of every dependency setup.py allows: a lower
+  # bound the SDK no longer runs on fails in a lowest job, a new release it breaks on in a highest job.
   unit:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.12', '3.13', '3.14']
+        python-version: ['3.12', '3.13', '3.14', '3.15']
+        dependencies: ['lowest', 'highest']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install ".[speedups,webhook-server,scrapy]" sentry-sdk pytest
+      # lxml, which Scrapy needs, publishes no wheel for Python 3.15 yet: it builds from source.
+      - if: matrix.python-version == '3.15'
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libxml2-dev libxslt1-dev zlib1g-dev
+      - run: pip install uv
+      # Scrapy 2.11 allows Twisted and w3lib releases it does not import with: the constraints hold them where it runs.
+      - if: matrix.dependencies == 'lowest'
+        run: |
+          printf 'Twisted<24.7\nw3lib<2.2\n' > "$RUNNER_TEMP/constraints.txt"
+          uv pip install --system --resolution lowest-direct --constraint "$RUNNER_TEMP/constraints.txt" ".[speedups,webhook-server,scrapy,sentry]"
+      - if: matrix.dependencies == 'highest'
+        run: uv pip install --system ".[speedups,webhook-server,scrapy,sentry]"
+      - run: uv pip install --system pytest
       - run: python -m pytest -q
-
-  # A client app brings its own sentry-sdk: SentryReporter runs on the newest of each major. The unit jobs run the newest.
-  sentry:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        sentry-sdk: ['1.*', '2.*', '3.*']
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - run: pip install . "sentry-sdk==${{ matrix.sentry-sdk }}" pytest
-      - run: python -m pytest -q tests/test_sentry_reporter.py
-
-  # The oldest Scrapy supported, the first with the async start() and handlers, and 2.19. The unit jobs run the newest.
-  scrapy:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - scrapy: '2.11.2'
-            pins: '"Twisted<24.7" "w3lib<2.2"'
-          - scrapy: '2.14.2'
-          - scrapy: '2.19.0'
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - run: pip install . "scrapy==${{ matrix.scrapy }}" ${{ matrix.pins }} pytest
-      - run: python -m pytest -q tests/test_scrapy.py

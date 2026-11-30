@@ -19,6 +19,9 @@ from scrapfly.webhook import create_server
 
 SECRET = 'probe-signing-secret'
 
+# The server fixture's max_body_size: a bomb past it costs the test a few MiB, never the production default.
+BODY_CAP = 8 * 1024 * 1024
+
 # Hardcoded on purpose: reading the SDK's own enum would make this test agree
 # with whatever drift it is meant to catch.
 EMITTED_RESOURCE_TYPES = ('scrape', 'ping', 'crawl', 'extraction', 'screenshot')
@@ -42,7 +45,11 @@ def server():
     pytest.importorskip('flask')
 
     received = []
-    app = create_server(signing_secrets=(SECRET,), callback=lambda data, kind, request: received.append(data))
+    app = create_server(
+        signing_secrets=(SECRET,),
+        callback=lambda data, kind, request: received.append(data),
+        max_body_size=BODY_CAP,
+    )
 
     def post(body: bytes, resource_type: str = 'scrape', signature: str = 'auto', content_encoding: str = None,
              signature_header: str = 'X-Scrapfly-Webhook-Signature', on_wire: bytes = None):
@@ -178,13 +185,6 @@ def test_undecodable_body_is_rejected_without_a_500(server):
     assert server(b'not-gzip-at-all', content_encoding='gzip', signature=None) == (400, False)
 
 
-def test_decompression_bomb_is_refused(server):
-    """A small unauthenticated body must not buy an arbitrary allocation."""
-    bomb = zlib.compress(b'\0' * (600 * 1024 * 1024))
-    status, delivered = server(b'', content_encoding='deflate', signature=None, on_wire=bomb)
-    assert (status, delivered) == (400, False)
-
-
 MIB = 1024 * 1024
 
 ENCODINGS = ('gzip', 'deflate', 'br', 'zstd')
@@ -276,10 +276,15 @@ def test_brotli_body_verifies_against_its_decompressed_bytes(server):
     assert server(body, content_encoding='br', on_wire=encoder('br')(body)) == (200, True)
 
 
-def test_brotli_bomb_is_refused(server):
-    """1 GiB of zeros is under 2 KB of brotli: one input chunk holds the whole bomb."""
-    status, delivered = server(b'', content_encoding='br', signature=None, on_wire=zeros_stream('br', 300 * MIB))
+@pytest.mark.parametrize('encoding', ENCODINGS)
+def test_a_bomb_past_max_body_size_is_refused_while_it_decodes(server, encoding, caplog):
+    """A small unauthenticated body must not buy an allocation past max_body_size: the server hands its cap to the decoder."""
+    bomb = zeros_stream(encoding, 64 * MIB)
+
+    status, delivered = server(b'', content_encoding=encoding, signature=None, on_wire=bomb)
+
     assert (status, delivered) == (400, False)
+    assert [record.exc_info[0] for record in caplog.records if record.exc_info] == [WebhookBodyTooLarge]
 
 
 def test_brotli_decoder_without_output_cap_still_decodes(monkeypatch):

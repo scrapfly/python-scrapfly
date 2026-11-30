@@ -33,17 +33,17 @@ class SentryReporter:
     contextual tags and extras.
 
     Raises:
-        ImportError: If ``sentry-sdk`` is not installed when the reporter
-            is instantiated. Install with ``pip install sentry-sdk``.
+        ImportError: If ``sentry-sdk`` 2.0 or newer is not installed when the
+            reporter is instantiated. Install with ``pip install 'scrapfly-sdk[sentry]'``.
     """
 
     def __init__(self):
         try:
-            import sentry_sdk  # noqa: F401  # validate the dependency is present
+            from sentry_sdk import new_scope  # noqa: F401  # sentry-sdk 2.0 or newer
         except ImportError as e:
             raise ImportError(
-                "SentryReporter requires the 'sentry-sdk' package. "
-                "Install it with: pip install sentry-sdk"
+                "SentryReporter requires sentry-sdk 2.0 or newer. "
+                "Install it with: pip install 'scrapfly-sdk[sentry]'"
             ) from e
 
     def __call__(
@@ -52,9 +52,10 @@ class SentryReporter:
         scrape_api_response: Optional['ScrapeApiResponse'] = None,  # noqa: F821
     ):
         # Late import — already validated in __init__, safe to import here.
-        from sentry_sdk import capture_exception
+        from sentry_sdk import capture_exception, new_scope
 
-        with self._new_scope() as scope:
+        # A scope forked from the current one, so the tags of a report stay on its own event.
+        with new_scope() as scope:
             if scrape_api_response is not None:
                 scope.set_tag('scrapfly_project', scrape_api_response.config['project'])
                 scope.set_tag('scrapfly_env', scrape_api_response.config['env'])
@@ -73,18 +74,3 @@ class SentryReporter:
 
             if error is not None:
                 capture_exception(error)
-
-    @staticmethod
-    def _new_scope():
-        """
-        A scope forked from the current one, so the tags of a report stay on its own event.
-
-        ``new_scope()`` exists since sentry-sdk 2.0 and ``push_scope()`` was removed in 3.0:
-        sentry-sdk 1.x takes ``push_scope()``.
-        """
-        try:
-            from sentry_sdk import new_scope
-        except ImportError:
-            from sentry_sdk import push_scope as new_scope
-
-        return new_scope()

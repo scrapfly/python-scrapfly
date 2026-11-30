@@ -12,6 +12,7 @@ You can also install extra dependencies
 * `pip install "scrapfly-sdk[browser]"` for the playwright based cloud browser helpers
 * `pip install "scrapfly-sdk[browser-use]"` for browser-use agent integration
 * `pip install "scrapfly-sdk[webhook-server]"` for a native webhook server using flask
+* `pip install "scrapfly-sdk[sentry]"` for `SentryReporter` (sentry-sdk 2.0 or newer)
 * `pip install "scrapfly-sdk[concurrency]"` kept for compatibility, concurrency needs no extra dependency
 * `pip install "scrapfly-sdk[all]"` Everything!
 

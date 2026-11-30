@@ -3,7 +3,7 @@ from typing import Optional
 
 from scrapfly import ScrapeConfig, ScrapflyClient, ScrapeApiResponse, ScrapflyError
 from scrapfly.reporter import PrintReporter, ChainReporter
-# from scrapfly.reporter.sentry import SentryReporter if sentry-sdk installed
+# from scrapfly.reporter.sentry import SentryReporter  # pip install "scrapfly-sdk[sentry]"
 
 def my_reporter(error:Optional[Exception]=None, scrape_api_response:Optional[ScrapeApiResponse]=None):
     if scrape_api_response is not None and scrape_api_response.scrape_result['status_code'] >= 400:
