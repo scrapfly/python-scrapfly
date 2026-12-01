@@ -723,6 +723,19 @@ def test_playback_is_polled_until_ready(kind):
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
+def test_run_info_reads_the_run_of_its_id(kind):
+    info = {'run_id': 'run-1', 'state': 'finished', 'runtime_ms': 31000, 'api_credits': 12}
+
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.cloud_browser_run_info('run-1'))
+
+    got, seen = run(kind, lambda seen: json_reply(info), scenario)
+
+    assert got == info
+    assert [s.path for s in seen] == ['/run/run-1/info']
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
 def test_extension_upload_is_sent_as_multipart(kind, tmp_path):
     extension = tmp_path / 'ext.zip'
     extension.write_bytes(b'PK\x03\x04zip')

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `cloud_browser_run_info(run_id)`: a Cloud Browser run's state, its time and bandwidth, and the API credits it costs,
+  the cost so far while it runs.
+
 ## 2.0.0 (2026-11-30)
 
 ### Breaking changes
