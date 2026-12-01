@@ -33,6 +33,7 @@ ContentFormat = Literal[
     'html',
     'clean_html',
     'markdown',
+    'axtree',
     'json',
     'text',
     'extracted_data',
@@ -641,7 +642,7 @@ class Crawl:
 
         Args:
             url: The URL to retrieve content for
-            format: Content format - 'html', 'markdown', 'text', 'clean_html', 'json',
+            format: Content format - 'html', 'markdown', 'axtree', 'text', 'clean_html', 'json',
                    'extracted_data', 'page_metadata'
 
         Returns:
@@ -999,19 +1000,24 @@ class Crawl:
             if not content_location:
                 continue
 
-            # Get content type to determine format
+            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+            explicit_format = (part.get('X-Scrapfly-Content-Format') or '').strip().lower()
             part_content_type = part.get_content_type()
-            format_type = None
+            format_type = explicit_format or None
 
-            # Map MIME types to format names
-            if 'markdown' in part_content_type:
-                format_type = 'markdown'
-            elif 'plain' in part_content_type:
-                format_type = 'text'
-            elif 'html' in part_content_type:
-                format_type = 'html'
-            elif 'json' in part_content_type:
-                format_type = 'json'
+            if not format_type:
+                # Map MIME types to format names
+                if 'markdown' in part_content_type:
+                    format_type = 'markdown'
+                elif 'plain' in part_content_type:
+                    if len(formats) == 1 and str(formats[0]).lower() == 'axtree':
+                        format_type = 'axtree'
+                    else:
+                        format_type = 'text'
+                elif 'html' in part_content_type:
+                    format_type = 'html'
+                elif 'json' in part_content_type:
+                    format_type = 'json'
 
             if not format_type:
                 continue

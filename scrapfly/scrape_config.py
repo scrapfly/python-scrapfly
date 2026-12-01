@@ -91,20 +91,23 @@ class Format(Enum):
         JSON: JSON format.
         TEXT: Text format.
         MARKDOWN: Markdown format.
+        AXTREE: Accessibility tree outline format.
         CLEAN_HTML: Clean HTML format.
     """
 
     JSON = "json"
     TEXT = "text"
     MARKDOWN = "markdown"
+    AXTREE = "axtree"
     CLEAN_HTML = "clean_html"
 
 
 class FormatOption(Enum):
     """
     Attributes:
-        NO_IMAGES: exlude images from `markdown` format
-        NO_LINKS: exlude links from `markdown` format
+        NO_IMAGES: exclude images from `markdown`, `axtree`, or `text` format
+        NO_LINKS: exclude links from `markdown`, `axtree`, or `text` format
+        ONLY_CONTENT: keep only main content for `markdown` or `axtree` format
     """
 
     NO_IMAGES = "no_images"

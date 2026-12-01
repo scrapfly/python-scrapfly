@@ -449,8 +449,8 @@ class CrawlerSearchResult:
         crawler_uuid: The crawl this chunk came from.
         url: The crawled URL.
         title: Document title, ``None`` when the page had none.
-        source_format: Which stored format was indexed (``markdown``, ``text``,
-            ``clean_html``, ``html``).
+        source_format: Which stored format was indexed (``markdown``, ``axtree``,
+            ``text``, ``clean_html``, ``html``).
         content_type: Content type of the stored document.
         chunk_id: Chunk index within the document.
         text: The matched chunk text.

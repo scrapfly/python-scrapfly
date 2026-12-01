@@ -119,7 +119,7 @@ class CrawlerConfig(BaseApiConfig):
         cache_clear: bool = False,
 
         # Content extraction
-        content_formats: Optional[List[Literal['html', 'markdown', 'text', 'clean_html']]] = None,
+        content_formats: Optional[List[Literal['html', 'markdown', 'axtree', 'text', 'clean_html']]] = None,
         extraction_rules: Optional[Dict] = None,
 
         # Web scraping features
@@ -178,7 +178,7 @@ class CrawlerConfig(BaseApiConfig):
             cache_ttl: Cache time-to-live in seconds
             cache_clear: Clear cache before crawling
 
-            content_formats: List of content formats to extract ('html', 'markdown', 'text', 'clean_html')
+            content_formats: List of content formats to extract ('html', 'markdown', 'axtree', 'text', 'clean_html')
             extraction_rules: Custom extraction rules
 
             search: Build a semantic search index while the crawl runs

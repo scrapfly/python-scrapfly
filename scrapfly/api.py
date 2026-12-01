@@ -1599,7 +1599,7 @@ class ScrapflyApi(ScheduleClientMixin):
     def get_crawl_contents(
         self,
         uuid: str,
-        format: Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html'
+        format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html'
     ) -> Steps[Dict[str, Any]]:
         """
         Get crawl contents in a specific format
@@ -1608,7 +1608,7 @@ class ScrapflyApi(ScheduleClientMixin):
         in your crawl configuration (via content_formats parameter).
 
         :param uuid: Crawler job UUID
-        :param format: Content format - 'html', 'clean_html', 'markdown', 'json', 'text',
+        :param format: Content format - 'html', 'clean_html', 'markdown', 'axtree', 'json', 'text',
                       'extracted_data', 'page_metadata'
         :return: Dictionary with format {"contents": {url: content, ...}, "links": {...}}
 
