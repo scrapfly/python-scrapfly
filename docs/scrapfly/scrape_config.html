@@ -61,12 +61,14 @@ el.replaceWith(d);
         JSON: JSON format.
         TEXT: Text format.
         MARKDOWN: Markdown format.
+        AXTREE: Accessibility tree outline format.
         CLEAN_HTML: Clean HTML format.
     &#34;&#34;&#34;
 
     JSON = &#34;json&#34;
     TEXT = &#34;text&#34;
     MARKDOWN = &#34;markdown&#34;
+    AXTREE = &#34;axtree&#34;
     CLEAN_HTML = &#34;clean_html&#34;</code></pre>
 </details>
 <div class="desc"><dl>
@@ -78,6 +80,8 @@ el.replaceWith(d);
 <dd>Text format.</dd>
 <dt><strong><code>MARKDOWN</code></strong></dt>
 <dd>Markdown format.</dd>
+<dt><strong><code>AXTREE</code></strong></dt>
+<dd>Accessibility tree outline format.</dd>
 <dt><strong><code>CLEAN_HTML</code></strong></dt>
 <dd>Clean HTML format.</dd>
 </dl></div>
@@ -87,6 +91,10 @@ el.replaceWith(d);
 </ul>
 <h3>Class variables</h3>
 <dl>
+<dt id="scrapfly.scrape_config.Format.AXTREE"><code class="name">var <span class="ident">AXTREE</span></code></dt>
+<dd>
+<div class="desc"></div>
+</dd>
 <dt id="scrapfly.scrape_config.Format.CLEAN_HTML"><code class="name">var <span class="ident">CLEAN_HTML</span></code></dt>
 <dd>
 <div class="desc"></div>
@@ -117,8 +125,9 @@ el.replaceWith(d);
 <pre><code class="python">class FormatOption(Enum):
     &#34;&#34;&#34;
     Attributes:
-        NO_IMAGES: exlude images from `markdown` format
-        NO_LINKS: exlude links from `markdown` format
+        NO_IMAGES: exclude images from `markdown`, `axtree`, or `text` format
+        NO_LINKS: exclude links from `markdown`, `axtree`, or `text` format
+        ONLY_CONTENT: keep only main content for `markdown` or `axtree` format
     &#34;&#34;&#34;
 
     NO_IMAGES = &#34;no_images&#34;
@@ -129,9 +138,11 @@ el.replaceWith(d);
 <dt>Attributes</dt>
 <dt>-----=</dt>
 <dt><strong><code>NO_IMAGES</code></strong></dt>
-<dd>exlude images from <code>markdown</code> format</dd>
+<dd>exclude images from <code>markdown</code>, <code>axtree</code>, or <code>text</code> format</dd>
 <dt><strong><code>NO_LINKS</code></strong></dt>
-<dd>exlude links from <code>markdown</code> format</dd>
+<dd>exclude links from <code>markdown</code>, <code>axtree</code>, or <code>text</code> format</dd>
+<dt><strong><code>ONLY_CONTENT</code></strong></dt>
+<dd>keep only main content for <code>markdown</code> or <code>axtree</code> format</dd>
 </dl></div>
 <h3>Ancestors</h3>
 <ul class="hlist">
@@ -1515,6 +1526,7 @@ Useful for JSON-serialization or other external storage.</p></div>
 <li>
 <h4><code><a title="scrapfly.scrape_config.Format" href="#scrapfly.scrape_config.Format">Format</a></code></h4>
 <ul class="">
+<li><code><a title="scrapfly.scrape_config.Format.AXTREE" href="#scrapfly.scrape_config.Format.AXTREE">AXTREE</a></code></li>
 <li><code><a title="scrapfly.scrape_config.Format.CLEAN_HTML" href="#scrapfly.scrape_config.Format.CLEAN_HTML">CLEAN_HTML</a></code></li>
 <li><code><a title="scrapfly.scrape_config.Format.JSON" href="#scrapfly.scrape_config.Format.JSON">JSON</a></code></li>
 <li><code><a title="scrapfly.scrape_config.Format.MARKDOWN" href="#scrapfly.scrape_config.Format.MARKDOWN">MARKDOWN</a></code></li>

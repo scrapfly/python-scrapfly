@@ -1708,7 +1708,7 @@ whatever charset the Content-Type names or omits.</p></div>
     def get_crawl_contents(
         self,
         uuid: str,
-        format: Literal[&#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;json&#39;, &#39;text&#39;, &#39;extracted_data&#39;, &#39;page_metadata&#39;] = &#39;html&#39;
+        format: Literal[&#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;, &#39;extracted_data&#39;, &#39;page_metadata&#39;] = &#39;html&#39;
     ) -&gt; Steps[Dict[str, Any]]:
         &#34;&#34;&#34;
         Get crawl contents in a specific format
@@ -1717,7 +1717,7 @@ whatever charset the Content-Type names or omits.</p></div>
         in your crawl configuration (via content_formats parameter).
 
         :param uuid: Crawler job UUID
-        :param format: Content format - &#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;json&#39;, &#39;text&#39;,
+        :param format: Content format - &#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;,
                       &#39;extracted_data&#39;, &#39;page_metadata&#39;
         :return: Dictionary with format {&#34;contents&#34;: {url: content, ...}, &#34;links&#34;: {...}}
 
@@ -2396,6 +2396,30 @@ whatever charset the Content-Type names or omits.</p></div>
         response = yield Call(
             method=&#39;GET&#39;,
             url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/playback&#39;,
+            params={&#39;key&#39;: self.key},
+            verify=self.verify,
+            timeout=(self.connect_timeout, self.default_read_timeout),
+            headers={
+                &#39;user-agent&#39;: self.ua
+            },
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    @operation
+    def cloud_browser_run_info(self, run_id: str) -&gt; Steps[Dict]:
+        &#34;&#34;&#34;
+        Get the information of a Cloud Browser run: its state, its time and bandwidth, and the API credits it costs.
+        A running run answers its cost so far.
+        :param run_id: The unique run identifier
+        :return: dict with run_id, state (&#34;running&#34; or &#34;finished&#34;), start_time, end_time, runtime_ms, bandwidth_up,
+            bandwidth_down, proxy_pool, session_id, success, error_code, api_credits
+        &#34;&#34;&#34;
+        response = yield Call(
+            method=&#39;GET&#39;,
+            url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/info&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3768,6 +3792,44 @@ Matches the X-Browser-Project-Salt response header returned on
 VNC-enabled Cloud Browser upgrades, where the salt is also the VNC
 password prefix. Useful for verifying that an attach link belongs to
 your project before sharing it.</p></div>
+</dd>
+<dt id="scrapfly.api.ScrapflyApi.cloud_browser_run_info"><code class="name flex">
+<span>def <span class="ident">cloud_browser_run_info</span></span>(<span>self, run_id: str) ‑> Steps[typing.Dict]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@operation
+def cloud_browser_run_info(self, run_id: str) -&gt; Steps[Dict]:
+    &#34;&#34;&#34;
+    Get the information of a Cloud Browser run: its state, its time and bandwidth, and the API credits it costs.
+    A running run answers its cost so far.
+    :param run_id: The unique run identifier
+    :return: dict with run_id, state (&#34;running&#34; or &#34;finished&#34;), start_time, end_time, runtime_ms, bandwidth_up,
+        bandwidth_down, proxy_pool, session_id, success, error_code, api_credits
+    &#34;&#34;&#34;
+    response = yield Call(
+        method=&#39;GET&#39;,
+        url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/info&#39;,
+        params={&#39;key&#39;: self.key},
+        verify=self.verify,
+        timeout=(self.connect_timeout, self.default_read_timeout),
+        headers={
+            &#39;user-agent&#39;: self.ua
+        },
+    )
+
+    response.raise_for_status()
+
+    return response.json()</code></pre>
+</details>
+<div class="desc"><p>Get the information of a Cloud Browser run: its state, its time and bandwidth, and the API credits it costs.
+A running run answers its cost so far.
+:param run_id: The unique run identifier
+:return: dict with run_id, state ("running" or "finished"), start_time, end_time, runtime_ms, bandwidth_up,
+bandwidth_down, proxy_pool, session_id, success, error_code, api_credits</p></div>
 </dd>
 <dt id="scrapfly.api.ScrapflyApi.cloud_browser_session_stop"><code class="name flex">
 <span>def <span class="ident">cloud_browser_session_stop</span></span>(<span>self, session_id: str) ‑> Steps[None]</span>
@@ -5678,7 +5740,7 @@ artifact.save('crawl.warc.gz')
 </code></pre></div>
 </dd>
 <dt id="scrapfly.api.ScrapflyApi.get_crawl_contents"><code class="name flex">
-<span>def <span class="ident">get_crawl_contents</span></span>(<span>self,<br>uuid: str,<br>format: Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Steps[typing.Dict[str, typing.Any]]</span>
+<span>def <span class="ident">get_crawl_contents</span></span>(<span>self,<br>uuid: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Steps[typing.Dict[str, typing.Any]]</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -5689,7 +5751,7 @@ artifact.save('crawl.warc.gz')
 def get_crawl_contents(
     self,
     uuid: str,
-    format: Literal[&#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;json&#39;, &#39;text&#39;, &#39;extracted_data&#39;, &#39;page_metadata&#39;] = &#39;html&#39;
+    format: Literal[&#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;, &#39;extracted_data&#39;, &#39;page_metadata&#39;] = &#39;html&#39;
 ) -&gt; Steps[Dict[str, Any]]:
     &#34;&#34;&#34;
     Get crawl contents in a specific format
@@ -5698,7 +5760,7 @@ def get_crawl_contents(
     in your crawl configuration (via content_formats parameter).
 
     :param uuid: Crawler job UUID
-    :param format: Content format - &#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;json&#39;, &#39;text&#39;,
+    :param format: Content format - &#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;,
                   &#39;extracted_data&#39;, &#39;page_metadata&#39;
     :return: Dictionary with format {&#34;contents&#34;: {url: content, ...}, &#34;links&#34;: {...}}
 
@@ -5738,7 +5800,7 @@ def get_crawl_contents(
 <p>Retrieves extracted content from crawled pages in the format(s) specified
 in your crawl configuration (via content_formats parameter).</p>
 <p>:param uuid: Crawler job UUID
-:param format: Content format - 'html', 'clean_html', 'markdown', 'json', 'text',
+:param format: Content format - 'html', 'clean_html', 'markdown', 'axtree', 'json', 'text',
 'extracted_data', 'page_metadata'
 :return: Dictionary with format {"contents": {url: content, &hellip;}, "links": {&hellip;}}</p>
 <p>Example
@@ -6786,6 +6848,7 @@ print(f&quot;Crawler started: {response.uuid}&quot;)
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url" href="#scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url">cloud_browser_extension_upload_from_url</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_playback" href="#scrapfly.api.ScrapflyApi.cloud_browser_playback">cloud_browser_playback</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_project_salt" href="#scrapfly.api.ScrapflyApi.cloud_browser_project_salt">cloud_browser_project_salt</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_run_info" href="#scrapfly.api.ScrapflyApi.cloud_browser_run_info">cloud_browser_run_info</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_session_stop" href="#scrapfly.api.ScrapflyApi.cloud_browser_session_stop">cloud_browser_session_stop</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_sessions" href="#scrapfly.api.ScrapflyApi.cloud_browser_sessions">cloud_browser_sessions</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_unblock" href="#scrapfly.api.ScrapflyApi.cloud_browser_unblock">cloud_browser_unblock</a></code></li>

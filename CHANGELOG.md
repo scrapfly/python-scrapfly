@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-04)
 
 ### Added
 
 - `cloud_browser_run_info(run_id)`: a Cloud Browser run's state, its time and bandwidth, and the API credits it costs,
   the cost so far while it runs.
+- The `axtree` format, a compact outline of the page's accessibility tree: `Format.AXTREE` for a scrape (its options
+  `no_links`, `no_images` and `only_content` apply), `'axtree'` in a crawler's `content_formats`, and in
+  `get_crawl_contents()` and `Crawl.read()`.
+
+### Fixed
+
+- A crawl's multipart contents are keyed by the format the API names for each part (`X-Scrapfly-Content-Format`): a
+  `clean_html` part was returned as `html`, and two formats of one MIME type overwrote each other. A lone `text/plain`
+  part is `axtree` when `axtree` is the only format asked.
 
 ## 2.0.0 (2026-11-30)
 

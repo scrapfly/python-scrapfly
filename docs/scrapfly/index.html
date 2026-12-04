@@ -1346,6 +1346,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url">cloud_browser_extension_upload_from_url</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_playback" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_playback">cloud_browser_playback</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_project_salt" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_project_salt">cloud_browser_project_salt</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_run_info" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_run_info">cloud_browser_run_info</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_session_stop" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_session_stop">cloud_browser_session_stop</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_sessions" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_sessions">cloud_browser_sessions</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_unblock" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_unblock">cloud_browser_unblock</a></code></li>
@@ -3039,7 +3040,7 @@ class ClassifyResult:
 
         Args:
             url: The URL to retrieve content for
-            format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
+            format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
                    &#39;extracted_data&#39;, &#39;page_metadata&#39;
 
         Returns:
@@ -3397,19 +3398,24 @@ class ClassifyResult:
             if not content_location:
                 continue
 
-            # Get content type to determine format
+            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+            explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
             part_content_type = part.get_content_type()
-            format_type = None
+            format_type = explicit_format or None
 
-            # Map MIME types to format names
-            if &#39;markdown&#39; in part_content_type:
-                format_type = &#39;markdown&#39;
-            elif &#39;plain&#39; in part_content_type:
-                format_type = &#39;text&#39;
-            elif &#39;html&#39; in part_content_type:
-                format_type = &#39;html&#39;
-            elif &#39;json&#39; in part_content_type:
-                format_type = &#39;json&#39;
+            if not format_type:
+                # Map MIME types to format names
+                if &#39;markdown&#39; in part_content_type:
+                    format_type = &#39;markdown&#39;
+                elif &#39;plain&#39; in part_content_type:
+                    if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
+                        format_type = &#39;axtree&#39;
+                    else:
+                        format_type = &#39;text&#39;
+                elif &#39;html&#39; in part_content_type:
+                    format_type = &#39;html&#39;
+                elif &#39;json&#39; in part_content_type:
+                    format_type = &#39;json&#39;
 
             if not format_type:
                 continue
@@ -3898,7 +3904,7 @@ after tokens have already been yielded.</dd>
 </code></pre></div>
 </dd>
 <dt id="scrapfly.Crawl.read"><code class="name flex">
-<span>def <span class="ident">read</span></span>(<span>self,<br>url: str,<br>format: Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> <a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawler/crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a> | None</span>
+<span>def <span class="ident">read</span></span>(<span>self,<br>url: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> <a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawler/crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a> | None</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -3911,7 +3917,7 @@ after tokens have already been yielded.</dd>
 
     Args:
         url: The URL to retrieve content for
-        format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
+        format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
                &#39;extracted_data&#39;, &#39;page_metadata&#39;
 
     Returns:
@@ -4030,7 +4036,7 @@ after tokens have already been yielded.</dd>
 <dt><strong><code>url</code></strong></dt>
 <dd>The URL to retrieve content for</dd>
 <dt><strong><code>format</code></strong></dt>
-<dd>Content format - 'html', 'markdown', 'text', 'clean_html', 'json',
+<dd>Content format - 'html', 'markdown', 'axtree', 'text', 'clean_html', 'json',
 'extracted_data', 'page_metadata'</dd>
 </dl>
 <p>Returns
@@ -4057,7 +4063,7 @@ if crawl.read('https://web-scraping.dev/missing') is None:
 </code></pre></div>
 </dd>
 <dt id="scrapfly.Crawl.read_batch"><code class="name flex">
-<span>def <span class="ident">read_batch</span></span>(<span>self,<br>urls: List[str],<br>formats: List[Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata']] = None) ‑> Dict[str, Dict[str, str]]</span>
+<span>def <span class="ident">read_batch</span></span>(<span>self,<br>urls: List[str],<br>formats: List[Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata']] = None) ‑> Dict[str, Dict[str, str]]</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -4197,19 +4203,24 @@ if crawl.read('https://web-scraping.dev/missing') is None:
         if not content_location:
             continue
 
-        # Get content type to determine format
+        # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+        explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
         part_content_type = part.get_content_type()
-        format_type = None
+        format_type = explicit_format or None
 
-        # Map MIME types to format names
-        if &#39;markdown&#39; in part_content_type:
-            format_type = &#39;markdown&#39;
-        elif &#39;plain&#39; in part_content_type:
-            format_type = &#39;text&#39;
-        elif &#39;html&#39; in part_content_type:
-            format_type = &#39;html&#39;
-        elif &#39;json&#39; in part_content_type:
-            format_type = &#39;json&#39;
+        if not format_type:
+            # Map MIME types to format names
+            if &#39;markdown&#39; in part_content_type:
+                format_type = &#39;markdown&#39;
+            elif &#39;plain&#39; in part_content_type:
+                if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
+                    format_type = &#39;axtree&#39;
+                else:
+                    format_type = &#39;text&#39;
+            elif &#39;html&#39; in part_content_type:
+                format_type = &#39;html&#39;
+            elif &#39;json&#39; in part_content_type:
+                format_type = &#39;json&#39;
 
         if not format_type:
             continue
@@ -4274,7 +4285,7 @@ for url, formats in contents.items():
 </dl></div>
 </dd>
 <dt id="scrapfly.Crawl.read_iter"><code class="name flex">
-<span>def <span class="ident">read_iter</span></span>(<span>self,<br>pattern: str,<br>format: Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Iterator[<a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawler/crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a>]</span>
+<span>def <span class="ident">read_iter</span></span>(<span>self,<br>pattern: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Iterator[<a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawler/crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a>]</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -5831,7 +5842,7 @@ For HAR: iterates through all entries (HAR only contains responses)</p>
 </dd>
 <dt id="scrapfly.CrawlerConfig"><code class="flex name class">
 <span>class <span class="ident">CrawlerConfig</span></span>
-<span>(</span><span>url: str | None = None,<br>url_list: List[str] | None = None,<br>remote_url_list: str | None = None,<br>page_limit: int | None = None,<br>max_depth: int | None = None,<br>max_duration: int | None = None,<br>exclude_paths: List[str] | None = None,<br>include_only_paths: List[str] | None = None,<br>ignore_base_path_restriction: bool = False,<br>follow_external_links: bool = False,<br>allowed_external_domains: List[str] | None = None,<br>follow_internal_subdomains: bool | None = None,<br>allowed_internal_subdomains: List[str] | None = None,<br>headers: Dict[str, str] | None = None,<br>delay: int | None = None,<br>user_agent: str | None = None,<br>max_concurrency: int | None = None,<br>rendering_delay: int | None = None,<br>use_sitemaps: bool = False,<br>respect_robots_txt: bool | None = None,<br>ignore_no_follow: bool = False,<br>cache: bool = False,<br>cache_ttl: int | None = None,<br>cache_clear: bool = False,<br>content_formats: List[Literal['html', 'markdown', 'text', 'clean_html']] | None = None,<br>extraction_rules: Dict | None = None,<br>asp: bool | scrapfly.scrape_config._Unset = &lt;unset&gt;,<br>proxy_pool: str | None = None,<br>country: str | None = None,<br>webhook_name: str | None = None,<br>webhook_events: List[str] | None = None,<br>max_api_credit: int | None = None,<br>search: bool = False,<br>refresh: bool = False,<br>refresh_interval: int | None = None,<br>unblocker: bool | scrapfly.scrape_config._Unset = &lt;unset&gt;)</span>
+<span>(</span><span>url: str | None = None,<br>url_list: List[str] | None = None,<br>remote_url_list: str | None = None,<br>page_limit: int | None = None,<br>max_depth: int | None = None,<br>max_duration: int | None = None,<br>exclude_paths: List[str] | None = None,<br>include_only_paths: List[str] | None = None,<br>ignore_base_path_restriction: bool = False,<br>follow_external_links: bool = False,<br>allowed_external_domains: List[str] | None = None,<br>follow_internal_subdomains: bool | None = None,<br>allowed_internal_subdomains: List[str] | None = None,<br>headers: Dict[str, str] | None = None,<br>delay: int | None = None,<br>user_agent: str | None = None,<br>max_concurrency: int | None = None,<br>rendering_delay: int | None = None,<br>use_sitemaps: bool = False,<br>respect_robots_txt: bool | None = None,<br>ignore_no_follow: bool = False,<br>cache: bool = False,<br>cache_ttl: int | None = None,<br>cache_clear: bool = False,<br>content_formats: List[Literal['html', 'markdown', 'axtree', 'text', 'clean_html']] | None = None,<br>extraction_rules: Dict | None = None,<br>asp: bool | scrapfly.scrape_config._Unset = &lt;unset&gt;,<br>proxy_pool: str | None = None,<br>country: str | None = None,<br>webhook_name: str | None = None,<br>webhook_events: List[str] | None = None,<br>max_api_credit: int | None = None,<br>search: bool = False,<br>refresh: bool = False,<br>refresh_interval: int | None = None,<br>unblocker: bool | scrapfly.scrape_config._Unset = &lt;unset&gt;)</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -5948,7 +5959,7 @@ For HAR: iterates through all entries (HAR only contains responses)</p>
         cache_clear: bool = False,
 
         # Content extraction
-        content_formats: Optional[List[Literal[&#39;html&#39;, &#39;markdown&#39;, &#39;text&#39;, &#39;clean_html&#39;]]] = None,
+        content_formats: Optional[List[Literal[&#39;html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;text&#39;, &#39;clean_html&#39;]]] = None,
         extraction_rules: Optional[Dict] = None,
 
         # Web scraping features
@@ -6007,7 +6018,7 @@ For HAR: iterates through all entries (HAR only contains responses)</p>
             cache_ttl: Cache time-to-live in seconds
             cache_clear: Clear cache before crawling
 
-            content_formats: List of content formats to extract (&#39;html&#39;, &#39;markdown&#39;, &#39;text&#39;, &#39;clean_html&#39;)
+            content_formats: List of content formats to extract (&#39;html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;text&#39;, &#39;clean_html&#39;)
             extraction_rules: Custom extraction rules
 
             search: Build a semantic search index while the crawl runs
@@ -6285,7 +6296,7 @@ if status.is_complete:
 <dt><strong><code>cache_clear</code></strong></dt>
 <dd>Clear cache before crawling</dd>
 <dt><strong><code>content_formats</code></strong></dt>
-<dd>List of content formats to extract ('html', 'markdown', 'text', 'clean_html')</dd>
+<dd>List of content formats to extract ('html', 'markdown', 'axtree', 'text', 'clean_html')</dd>
 <dt><strong><code>extraction_rules</code></strong></dt>
 <dd>Custom extraction rules</dd>
 <dt><strong><code>search</code></strong></dt>
@@ -7592,8 +7603,8 @@ class CrawlerSearchResult:
         crawler_uuid: The crawl this chunk came from.
         url: The crawled URL.
         title: Document title, ``None`` when the page had none.
-        source_format: Which stored format was indexed (``markdown``, ``text``,
-            ``clean_html``, ``html``).
+        source_format: Which stored format was indexed (``markdown``, ``axtree``,
+            ``text``, ``clean_html``, ``html``).
         content_type: Content type of the stored document.
         chunk_id: Chunk index within the document.
         text: The matched chunk text.
@@ -7657,8 +7668,8 @@ present depends on the mode.</dd>
 <dt><strong><code>title</code></strong></dt>
 <dd>Document title, <code>None</code> when the page had none.</dd>
 <dt><strong><code>source_format</code></strong></dt>
-<dd>Which stored format was indexed (<code>markdown</code>, <code>text</code>,
-<code>clean_html</code>, <code>html</code>).</dd>
+<dd>Which stored format was indexed (<code>markdown</code>, <code>axtree</code>,
+<code>text</code>, <code>clean_html</code>, <code>html</code>).</dd>
 <dt><strong><code>content_type</code></strong></dt>
 <dd>Content type of the stored document.</dd>
 <dt><strong><code>chunk_id</code></strong></dt>
@@ -15886,6 +15897,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url">cloud_browser_extension_upload_from_url</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_playback" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_playback">cloud_browser_playback</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_project_salt" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_project_salt">cloud_browser_project_salt</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_run_info" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_run_info">cloud_browser_run_info</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_session_stop" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_session_stop">cloud_browser_session_stop</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_sessions" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_sessions">cloud_browser_sessions</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_unblock" href="api.html#scrapfly.api.ScrapflyApi.cloud_browser_unblock">cloud_browser_unblock</a></code></li>

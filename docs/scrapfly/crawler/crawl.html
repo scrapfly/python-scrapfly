@@ -659,7 +659,7 @@ of a crawler job, making it easy to start, monitor, and retrieve results.</p>
 
         Args:
             url: The URL to retrieve content for
-            format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
+            format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
                    &#39;extracted_data&#39;, &#39;page_metadata&#39;
 
         Returns:
@@ -1017,19 +1017,24 @@ of a crawler job, making it easy to start, monitor, and retrieve results.</p>
             if not content_location:
                 continue
 
-            # Get content type to determine format
+            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+            explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
             part_content_type = part.get_content_type()
-            format_type = None
+            format_type = explicit_format or None
 
-            # Map MIME types to format names
-            if &#39;markdown&#39; in part_content_type:
-                format_type = &#39;markdown&#39;
-            elif &#39;plain&#39; in part_content_type:
-                format_type = &#39;text&#39;
-            elif &#39;html&#39; in part_content_type:
-                format_type = &#39;html&#39;
-            elif &#39;json&#39; in part_content_type:
-                format_type = &#39;json&#39;
+            if not format_type:
+                # Map MIME types to format names
+                if &#39;markdown&#39; in part_content_type:
+                    format_type = &#39;markdown&#39;
+                elif &#39;plain&#39; in part_content_type:
+                    if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
+                        format_type = &#39;axtree&#39;
+                    else:
+                        format_type = &#39;text&#39;
+                elif &#39;html&#39; in part_content_type:
+                    format_type = &#39;html&#39;
+                elif &#39;json&#39; in part_content_type:
+                    format_type = &#39;json&#39;
 
             if not format_type:
                 continue
@@ -1518,7 +1523,7 @@ after tokens have already been yielded.</dd>
 </code></pre></div>
 </dd>
 <dt id="scrapfly.crawler.crawl.Crawl.read"><code class="name flex">
-<span>def <span class="ident">read</span></span>(<span>self,<br>url: str,<br>format: Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> <a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a> | None</span>
+<span>def <span class="ident">read</span></span>(<span>self,<br>url: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> <a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a> | None</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -1531,7 +1536,7 @@ after tokens have already been yielded.</dd>
 
     Args:
         url: The URL to retrieve content for
-        format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
+        format: Content format - &#39;html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;text&#39;, &#39;clean_html&#39;, &#39;json&#39;,
                &#39;extracted_data&#39;, &#39;page_metadata&#39;
 
     Returns:
@@ -1650,7 +1655,7 @@ after tokens have already been yielded.</dd>
 <dt><strong><code>url</code></strong></dt>
 <dd>The URL to retrieve content for</dd>
 <dt><strong><code>format</code></strong></dt>
-<dd>Content format - 'html', 'markdown', 'text', 'clean_html', 'json',
+<dd>Content format - 'html', 'markdown', 'axtree', 'text', 'clean_html', 'json',
 'extracted_data', 'page_metadata'</dd>
 </dl>
 <p>Returns
@@ -1677,7 +1682,7 @@ if crawl.read('https://web-scraping.dev/missing') is None:
 </code></pre></div>
 </dd>
 <dt id="scrapfly.crawler.crawl.Crawl.read_batch"><code class="name flex">
-<span>def <span class="ident">read_batch</span></span>(<span>self,<br>urls: List[str],<br>formats: List[Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata']] = None) ‑> Dict[str, Dict[str, str]]</span>
+<span>def <span class="ident">read_batch</span></span>(<span>self,<br>urls: List[str],<br>formats: List[Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata']] = None) ‑> Dict[str, Dict[str, str]]</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -1817,19 +1822,24 @@ if crawl.read('https://web-scraping.dev/missing') is None:
         if not content_location:
             continue
 
-        # Get content type to determine format
+        # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+        explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
         part_content_type = part.get_content_type()
-        format_type = None
+        format_type = explicit_format or None
 
-        # Map MIME types to format names
-        if &#39;markdown&#39; in part_content_type:
-            format_type = &#39;markdown&#39;
-        elif &#39;plain&#39; in part_content_type:
-            format_type = &#39;text&#39;
-        elif &#39;html&#39; in part_content_type:
-            format_type = &#39;html&#39;
-        elif &#39;json&#39; in part_content_type:
-            format_type = &#39;json&#39;
+        if not format_type:
+            # Map MIME types to format names
+            if &#39;markdown&#39; in part_content_type:
+                format_type = &#39;markdown&#39;
+            elif &#39;plain&#39; in part_content_type:
+                if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
+                    format_type = &#39;axtree&#39;
+                else:
+                    format_type = &#39;text&#39;
+            elif &#39;html&#39; in part_content_type:
+                format_type = &#39;html&#39;
+            elif &#39;json&#39; in part_content_type:
+                format_type = &#39;json&#39;
 
         if not format_type:
             continue
@@ -1894,7 +1904,7 @@ for url, formats in contents.items():
 </dl></div>
 </dd>
 <dt id="scrapfly.crawler.crawl.Crawl.read_iter"><code class="name flex">
-<span>def <span class="ident">read_iter</span></span>(<span>self,<br>pattern: str,<br>format: Literal['html', 'clean_html', 'markdown', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Iterator[<a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a>]</span>
+<span>def <span class="ident">read_iter</span></span>(<span>self,<br>pattern: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Iterator[<a title="scrapfly.crawler.crawl_content.CrawlContent" href="crawl_content.html#scrapfly.crawler.crawl_content.CrawlContent">CrawlContent</a>]</span>
 </code></dt>
 <dd>
 <details class="source">
