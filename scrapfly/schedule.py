@@ -8,8 +8,7 @@ and we surface them as-is so callers always see the live server shape.
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+from typing import Any, Callable, Dict, List, Optional
 
 from .transport import Call, Steps, operation
 
@@ -135,6 +134,7 @@ class ScheduleClientMixin:
     host: str
     verify: bool
     ua: str
+    _path_segment: Callable[[str], str]
 
     # ---- Create ---------------------------------------------------------
 
@@ -186,7 +186,7 @@ class ScheduleClientMixin:
     @operation
     def get_schedule(self, schedule_id: str) -> Steps[Schedule]:
         """Return a schedule by id (works across all kinds)."""
-        return (yield from self._schedule_steps("GET", "/schedules/" + quote(schedule_id, safe="")))
+        return (yield from self._schedule_steps("GET", "/schedules/" + self._path_segment(schedule_id)))
 
     @operation
     def list_schedules(
@@ -223,25 +223,25 @@ class ScheduleClientMixin:
     @operation
     def update_schedule(self, schedule_id: str, request: UpdateScheduleRequest) -> Steps[Schedule]:
         """Patch an active schedule. Only fields set in ``request`` change."""
-        return (yield from self._schedule_steps("PATCH", "/schedules/" + quote(schedule_id, safe=""), body=request.to_dict()))
+        return (yield from self._schedule_steps("PATCH", "/schedules/" + self._path_segment(schedule_id), body=request.to_dict()))
 
     @operation
     def cancel_schedule(self, schedule_id: str) -> Steps[None]:
         """Cancel a schedule. Cancellation is terminal (returns no body)."""
-        yield from self._schedule_steps("DELETE", "/schedules/" + quote(schedule_id, safe=""))
+        yield from self._schedule_steps("DELETE", "/schedules/" + self._path_segment(schedule_id))
 
     @operation
     def pause_schedule(self, schedule_id: str) -> Steps[Schedule]:
-        return (yield from self._schedule_steps("POST", "/schedules/" + quote(schedule_id, safe="") + "/pause"))
+        return (yield from self._schedule_steps("POST", "/schedules/" + self._path_segment(schedule_id) + "/pause"))
 
     @operation
     def resume_schedule(self, schedule_id: str) -> Steps[Schedule]:
-        return (yield from self._schedule_steps("POST", "/schedules/" + quote(schedule_id, safe="") + "/resume"))
+        return (yield from self._schedule_steps("POST", "/schedules/" + self._path_segment(schedule_id) + "/resume"))
 
     @operation
     def execute_schedule(self, schedule_id: str) -> Steps[Schedule]:
         """Fire a schedule immediately, regardless of next_scheduled_date."""
-        return (yield from self._schedule_steps("POST", "/schedules/" + quote(schedule_id, safe="") + "/execute"))
+        return (yield from self._schedule_steps("POST", "/schedules/" + self._path_segment(schedule_id) + "/execute"))
 
     # ---- Internals ------------------------------------------------------
 

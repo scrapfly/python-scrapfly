@@ -14,7 +14,7 @@ import pytest
 import requests
 import urllib3
 
-from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient
+from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient, UpdateScheduleRequest
 from scrapfly import api_response, async_client, client
 from scrapfly.api_response import ApiResponse
 from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, ScrapflyError, ScreenshotAPIError
@@ -839,8 +839,19 @@ CRAWL_UUID_PATHS = [
 ]
 
 
+# Every schedule call that puts a schedule's id into its path, the id the odd one.
+SCHEDULE_ID_PATHS = [
+    pytest.param(lambda scrapfly: scrapfly.get_schedule(ODD_ID), 'GET', '/schedules/' + ODD_ID_ESCAPED, id='schedule get'),
+    pytest.param(lambda scrapfly: scrapfly.update_schedule(ODD_ID, UpdateScheduleRequest(notes='nightly')), 'PATCH', '/schedules/' + ODD_ID_ESCAPED, id='schedule update'),
+    pytest.param(lambda scrapfly: scrapfly.cancel_schedule(ODD_ID), 'DELETE', '/schedules/' + ODD_ID_ESCAPED, id='schedule cancel'),
+    pytest.param(lambda scrapfly: scrapfly.pause_schedule(ODD_ID), 'POST', '/schedules/' + ODD_ID_ESCAPED + '/pause', id='schedule pause'),
+    pytest.param(lambda scrapfly: scrapfly.resume_schedule(ODD_ID), 'POST', '/schedules/' + ODD_ID_ESCAPED + '/resume', id='schedule resume'),
+    pytest.param(lambda scrapfly: scrapfly.execute_schedule(ODD_ID), 'POST', '/schedules/' + ODD_ID_ESCAPED + '/execute', id='schedule execute'),
+]
+
+
 @pytest.mark.parametrize('kind', CLIENTS)
-@pytest.mark.parametrize('call, method, path', CLOUD_BROWSER_ID_PATHS + CRAWL_UUID_PATHS)
+@pytest.mark.parametrize('call, method, path', CLOUD_BROWSER_ID_PATHS + CRAWL_UUID_PATHS + SCHEDULE_ID_PATHS)
 def test_a_call_sends_each_id_as_one_escaped_path_segment(kind, call, method, path, monkeypatch):
     # The fake drops every connection: the test reads the requests, a call sent again included.
     seen = []
@@ -880,7 +891,7 @@ def test_a_crawl_batch_read_sends_its_uuid_as_one_escaped_path_segment(monkeypat
     assert [urlsplit(url).path for url in posted] == ['/crawl/' + ODD_ID_ESCAPED + '/contents/batch']
 
 
-# One call of each kind of id that goes into a path, the id given.
+# One call of each kind of id that goes into a path, and every schedule call, the id given.
 ID_CALLS = [
     pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_session_stop(ident), id='session'),
     pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_run_stop(ident), id='run'),
@@ -888,6 +899,12 @@ ID_CALLS = [
     pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_vault_delete(ident), id='vault'),
     pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_vault_item_delete('vault-1', ident), id='vault item'),
     pytest.param(lambda scrapfly, ident: scrapfly.cancel_crawl(ident), id='crawl'),
+    pytest.param(lambda scrapfly, ident: scrapfly.get_schedule(ident), id='schedule get'),
+    pytest.param(lambda scrapfly, ident: scrapfly.update_schedule(ident, UpdateScheduleRequest(notes='nightly')), id='schedule update'),
+    pytest.param(lambda scrapfly, ident: scrapfly.cancel_schedule(ident), id='schedule cancel'),
+    pytest.param(lambda scrapfly, ident: scrapfly.pause_schedule(ident), id='schedule pause'),
+    pytest.param(lambda scrapfly, ident: scrapfly.resume_schedule(ident), id='schedule resume'),
+    pytest.param(lambda scrapfly, ident: scrapfly.execute_schedule(ident), id='schedule execute'),
 ]
 
 
