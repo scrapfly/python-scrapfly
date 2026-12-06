@@ -2324,6 +2324,53 @@ class ScrapflyApi(ScheduleClientMixin):
         return response.json()
 
     @operation
+    def cloud_browser_run_stop(self, run_id: str) -> Steps[Dict]:
+        """
+        Terminate a Cloud Browser run. The call is sent once: a stop that already went through answers 404.
+        :param run_id: The unique run identifier
+        :return: dict with success, run_id, session_id, message
+        """
+        response = yield Call(
+            method='POST',
+            url=self.cloud_browser_api_host + '/run/' + run_id + '/stop',
+            params={'key': self.key},
+            verify=self.verify,
+            timeout=(self.connect_timeout, self.default_read_timeout),
+            headers={
+                'user-agent': self.ua
+            },
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    @operation
+    def cloud_browser_session(self, session_id: str) -> Steps[Dict]:
+        """
+        Get one running Cloud Browser session of the key's project and environment.
+        :param session_id: The session identifier
+        :return: dict with session_id, run_id, proxy_pool, start_time, runtime_ms, timeout, attached_at
+            ('0001-01-01T00:00:00Z' when no one attached), stop_url, bandwidth_up and bandwidth_down; and, only when
+            set, attached_by, env, project, annotations, mcp_endpoint, vnc_enabled, rtc_enabled, vnc_password (the
+            salted form '<project_salt>-<vnc_password>'), rtc_username and rtc_password
+        """
+        response = yield Call(
+            method='GET',
+            url=self.cloud_browser_api_host + '/session/' + session_id,
+            params={'key': self.key},
+            verify=self.verify,
+            timeout=(self.connect_timeout, self.default_read_timeout),
+            headers={
+                'user-agent': self.ua
+            },
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    @operation
     def cloud_browser_wait_for_playback(
         self,
         run_id: str,

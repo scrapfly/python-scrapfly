@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `cloud_browser_session(session_id)`: one running Cloud Browser session of the key's project and environment, with its
+  `run_id`.
+- `cloud_browser_run_stop(run_id)`: terminates a Cloud Browser run by its run id. It is sent once.
+
 ## 2.1.0 (2026-12-04)
 
 ### Added

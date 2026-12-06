@@ -558,13 +558,29 @@ def test_an_error_envelope_with_upstream_errors_allowed_is_returned(kind):
     assert response.screenshot_success is False
 
 
+UNSAFE_TO_REPEAT = [
+    pytest.param(lambda scrapfly: scrapfly.cancel_crawl('7c7a7c3e'), id='crawl cancel'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_run_stop('run-1'), id='cloud browser run stop'),
+]
+
+
 @pytest.mark.parametrize('kind', CLIENTS)
-def test_a_call_unsafe_to_repeat_is_sent_once(kind, monkeypatch):
+@pytest.mark.parametrize('call', UNSAFE_TO_REPEAT)
+def test_a_call_unsafe_to_repeat_is_sent_once(kind, call, monkeypatch):
     async def scenario(scrapfly):
-        return await resolve(scrapfly.cancel_crawl('7c7a7c3e'))
+        return await resolve(call(scrapfly))
+
+    seen = []
+
+    def server(request: Seen):
+        seen.append(request)
+
+        return DROP
 
     with pytest.raises((requests.ConnectionError, httpx.TransportError)):
-        run(kind, lambda seen: DROP, scenario, monkeypatch)
+        run(kind, server, scenario, monkeypatch)
+
+    assert len(seen) == 1
 
 
 SSE = (
@@ -722,17 +738,47 @@ def test_playback_is_polled_until_ready(kind):
     assert [s.path for s in seen] == ['/run/run-1/playback'] * 3
 
 
+CLOUD_BROWSER_CALLS = [
+    pytest.param(
+        'cloud_browser_run_info', 'run-1', 'GET', '/run/run-1/info',
+        {'run_id': 'run-1', 'state': 'finished', 'runtime_ms': 31000, 'api_credits': 12},
+        id='run info',
+    ),
+    pytest.param(
+        'cloud_browser_session', 'checkout-flow', 'GET', '/session/checkout-flow',
+        {'session_id': 'checkout-flow', 'run_id': 'run-1', 'stop_url': '/run/run-1/stop'},
+        id='session',
+    ),
+    pytest.param(
+        'cloud_browser_run_stop', 'run-1', 'POST', '/run/run-1/stop',
+        {'success': True, 'run_id': 'run-1', 'session_id': 'checkout-flow', 'message': 'Session terminated successfully'},
+        id='run stop',
+    ),
+]
+
+
 @pytest.mark.parametrize('kind', CLIENTS)
-def test_run_info_reads_the_run_of_its_id(kind):
-    info = {'run_id': 'run-1', 'state': 'finished', 'runtime_ms': 31000, 'api_credits': 12}
-
+@pytest.mark.parametrize('call, ident, method, path, answer', CLOUD_BROWSER_CALLS)
+def test_a_cloud_browser_call_sends_its_method_to_the_path_of_its_id(kind, call, ident, method, path, answer):
     async def scenario(scrapfly):
-        return await resolve(scrapfly.cloud_browser_run_info('run-1'))
+        return await resolve(getattr(scrapfly, call)(ident))
 
-    got, seen = run(kind, lambda seen: json_reply(info), scenario)
+    got, seen = run(kind, lambda seen: json_reply(answer), scenario)
 
-    assert got == info
-    assert [s.path for s in seen] == ['/run/run-1/info']
+    assert got == answer
+    assert [(s.method, s.path, s.query['key']) for s in seen] == [(method, path, [KEY])]
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('call, ident', [pytest.param(*row.values[:2], id=row.id) for row in CLOUD_BROWSER_CALLS])
+def test_a_cloud_browser_call_of_an_unknown_id_raises_its_404(kind, call, ident):
+    async def scenario(scrapfly):
+        return await resolve(getattr(scrapfly, call)(ident))
+
+    with pytest.raises(requests.HTTPError) as raised:
+        run(kind, lambda seen: json_reply({'error': 'Session not found or already stopped'}, status=404), scenario)
+
+    assert raised.value.response.status_code == 404
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
