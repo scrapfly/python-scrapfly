@@ -14,7 +14,7 @@ import pytest
 import requests
 import urllib3
 
-from scrapfly import AsyncScrapflyClient, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient
+from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient
 from scrapfly import api_response, async_client, client
 from scrapfly.api_response import ApiResponse
 from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, ScrapflyError, ScreenshotAPIError
@@ -826,15 +826,58 @@ CLOUD_BROWSER_ID_PATHS = [
 ]
 
 
+# Every Crawler API call that puts a crawl's uuid into its path, the uuid the odd id.
+CRAWL_UUID_PATHS = [
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_status(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/status', id='crawl status'),
+    pytest.param(lambda scrapfly: scrapfly.cancel_crawl(ODD_ID), 'DELETE', '/crawl/' + ODD_ID_ESCAPED, id='crawl cancel'),
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_artifact(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/artifact', id='crawl artifact'),
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_contents(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/contents', id='crawl contents'),
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_urls(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/urls', id='crawl urls'),
+    pytest.param(lambda scrapfly: scrapfly.crawl_refresh_now(ODD_ID), 'POST', '/crawl/' + ODD_ID_ESCAPED + '/refresh', id='crawl refresh now'),
+    pytest.param(lambda scrapfly: scrapfly.crawl_refresh_settings(ODD_ID, enabled=True), 'PATCH', '/crawl/' + ODD_ID_ESCAPED + '/refresh', id='crawl refresh settings'),
+    pytest.param(lambda scrapfly: scrapfly.crawl_refresh_history(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/refresh/history', id='crawl refresh history'),
+]
+
+
 @pytest.mark.parametrize('kind', CLIENTS)
-@pytest.mark.parametrize('call, method, path', CLOUD_BROWSER_ID_PATHS)
-def test_a_cloud_browser_call_sends_each_id_as_one_escaped_path_segment(kind, call, method, path):
+@pytest.mark.parametrize('call, method, path', CLOUD_BROWSER_ID_PATHS + CRAWL_UUID_PATHS)
+def test_a_call_sends_each_id_as_one_escaped_path_segment(kind, call, method, path, monkeypatch):
+    # The fake drops every connection: the test reads the requests, a call sent again included.
+    seen = []
+
+    def server(request: Seen):
+        seen.append(request)
+
+        return DROP
+
     async def scenario(scrapfly):
         return await resolve(call(scrapfly))
 
-    _, seen = run(kind, lambda seen: json_reply({}), scenario)
+    with pytest.raises((requests.ConnectionError, httpx.TransportError)):
+        run(kind, server, scenario, monkeypatch)
 
-    assert [(s.method, s.path) for s in seen] == [(method, path)]
+    assert {(s.method, s.path) for s in seen} == {(method, path)}
+
+
+def test_a_crawl_batch_read_sends_its_uuid_as_one_escaped_path_segment(monkeypatch):
+    posted = []
+
+    def post(url, **options):
+        posted.append(url)
+
+        raise requests.ConnectionError('dropped')
+
+    async def scenario(scrapfly):
+        crawl = Crawl(scrapfly, CrawlerConfig(url='https://web-scraping.dev/')).crawl()
+
+        with pytest.raises(requests.ConnectionError):
+            crawl.read_batch(['https://web-scraping.dev/product/1'])
+
+    monkeypatch.setattr(requests, 'post', post)
+
+    run('sync', lambda seen: json_reply({'crawler_uuid': ODD_ID, 'status': 'PENDING'}, status=201), scenario)
+
+    assert [urlsplit(url).path for url in posted] == ['/crawl/' + ODD_ID_ESCAPED + '/contents/batch']
 
 
 @pytest.mark.parametrize('kind', CLIENTS)

@@ -1493,7 +1493,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(tries=5, 
             method='GET',
-            url=f'{self.host}/crawl/{uuid}/status',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/status',
             params={'key': self.key},  # key as query param (already correct)
             timeout=timeout,
             headers={'User-Agent': self.ua},
@@ -1527,7 +1527,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='DELETE',
-            url=f'{self.host}/crawl/{crawl_uuid}',
+            url=f'{self.host}/crawl/{self._path_segment(crawl_uuid)}',
             params={'key': self.key},
             timeout=timeout,
             headers={'User-Agent': self.ua},
@@ -1581,7 +1581,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(tries=5, 
             method='GET',
-            url=f'{self.host}/crawl/{uuid}/artifact',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/artifact',
             params={
                 'key': self.key,
                 'type': artifact_type
@@ -1633,7 +1633,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(tries=5, 
             method='GET',
-            url=f'{self.host}/crawl/{uuid}/contents',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/contents',
             params=params,
             timeout=timeout,
             headers={'User-Agent': self.ua},
@@ -1693,7 +1693,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(tries=5, 
             method='GET',
-            url=f'{self.host}/crawl/{uuid}/urls',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/urls',
             params=params,
             timeout=timeout,
             headers={
@@ -1993,7 +1993,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='POST',
-            url=f'{self.host}/crawl/{uuid}/refresh',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/refresh',
             params={'key': self.key},
             timeout=timeout,
             headers={'User-Agent': self.ua},
@@ -2057,7 +2057,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(tries=5, 
             method='PATCH',
-            url=f'{self.host}/crawl/{uuid}/refresh',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/refresh',
             params={'key': self.key},
             json=body,
             timeout=timeout,
@@ -2100,7 +2100,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(tries=5, 
             method='GET',
-            url=f'{self.host}/crawl/{uuid}/refresh/history',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/refresh/history',
             params=params,
             timeout=timeout,
             headers={'User-Agent': self.ua},

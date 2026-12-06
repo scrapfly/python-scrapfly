@@ -931,7 +931,7 @@ class Crawl:
 
         # Build URL with formats parameter
         formats_str = ','.join(formats)
-        url = f"{self._client.host}/crawl/{self._uuid}/contents/batch"
+        url = f"{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch"
         params = {
             'key': self._client.key,
             'formats': formats_str

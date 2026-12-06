@@ -13,6 +13,8 @@
 - The Cloud Browser calls percent-encode each session, run, extension, vault and vault item id as one segment of the
   URL path: an id holding `/`, `?` or `#` reached another route, or moved the rest of the path into the query or the
   fragment.
+- The Crawler API calls, and `Crawl.read_batch`, percent-encode the crawl's uuid as one segment of the URL path: a uuid
+  holding `/`, `?` or `#` reached another route, or moved the rest of the path into the query or the fragment.
 
 ## 2.1.0 (2026-12-04)
 
