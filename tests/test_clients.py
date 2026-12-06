@@ -880,6 +880,28 @@ def test_a_crawl_batch_read_sends_its_uuid_as_one_escaped_path_segment(monkeypat
     assert [urlsplit(url).path for url in posted] == ['/crawl/' + ODD_ID_ESCAPED + '/contents/batch']
 
 
+# One call of each kind of id that goes into a path, the id given.
+ID_CALLS = [
+    pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_session_stop(ident), id='session'),
+    pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_run_stop(ident), id='run'),
+    pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_extension_delete(ident), id='extension'),
+    pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_vault_delete(ident), id='vault'),
+    pytest.param(lambda scrapfly, ident: scrapfly.cloud_browser_vault_item_delete('vault-1', ident), id='vault item'),
+    pytest.param(lambda scrapfly, ident: scrapfly.cancel_crawl(ident), id='crawl'),
+]
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('ident', [pytest.param('', id='empty'), pytest.param('.', id='dot'), pytest.param('..', id='dot dot')])
+@pytest.mark.parametrize('call', ID_CALLS)
+def test_a_call_refuses_an_id_that_is_no_path_segment(kind, call, ident):
+    async def scenario(scrapfly):
+        return await resolve(call(scrapfly, ident))
+
+    with pytest.raises(ValueError):
+        run(kind, lambda seen: pytest.fail('nothing must be sent'), scenario)
+
+
 @pytest.mark.parametrize('kind', CLIENTS)
 def test_extension_upload_is_sent_as_multipart(kind, tmp_path):
     extension = tmp_path / 'ext.zip'

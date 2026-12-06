@@ -15,6 +15,8 @@
   fragment.
 - The Crawler API calls, and `Crawl.read_batch`, percent-encode the crawl's uuid as one segment of the URL path: a uuid
   holding `/`, `?` or `#` reached another route, or moved the rest of the path into the query or the fragment.
+- The Cloud Browser and Crawler API calls, and `Crawl.read_batch`, raise `ValueError` for an id or uuid that is empty,
+  `.` or `..`, before any request: requests and httpx resolved it as a dot segment, and the call reached another route.
 
 ## 2.1.0 (2026-12-04)
 

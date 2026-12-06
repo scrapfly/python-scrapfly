@@ -2261,7 +2261,10 @@ class ScrapflyApi(ScheduleClientMixin):
 
     @staticmethod
     def _path_segment(value: str) -> str:
-        """Percent-encode a value as one segment of a URL path, '/' included."""
+        """Percent-encode a value as one segment of a URL path, '/' included. An empty value, '.' or '..' raises ValueError."""
+        if value in ('', '.', '..'):
+            raise ValueError(f'an id must not be empty, "." or "..", got {value!r}')
+
         return quote(value, safe='')
 
     @operation
