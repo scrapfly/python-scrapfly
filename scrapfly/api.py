@@ -16,6 +16,7 @@ import time
 import warnings
 from io import BytesIO
 from typing import TextIO, Union, List, Dict, Optional, Set, Callable, Literal, Tuple, Any
+from urllib.parse import quote
 
 import urllib3
 from requests import Response
@@ -2258,6 +2259,11 @@ class ScrapflyApi(ScheduleClientMixin):
 
         return response.json()
 
+    @staticmethod
+    def _path_segment(value: str) -> str:
+        """Percent-encode a value as one segment of a URL path, '/' included."""
+        return quote(value, safe='')
+
     @operation
     def cloud_browser_session_stop(self, session_id: str) -> Steps[None]:
         """
@@ -2266,7 +2272,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/session/' + session_id + '/stop',
+            url=self.cloud_browser_api_host + '/session/' + self._path_segment(session_id) + '/stop',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2286,7 +2292,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/run/' + run_id + '/playback',
+            url=self.cloud_browser_api_host + '/run/' + self._path_segment(run_id) + '/playback',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2310,7 +2316,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/run/' + run_id + '/info',
+            url=self.cloud_browser_api_host + '/run/' + self._path_segment(run_id) + '/info',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2332,7 +2338,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/run/' + run_id + '/stop',
+            url=self.cloud_browser_api_host + '/run/' + self._path_segment(run_id) + '/stop',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2357,7 +2363,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/session/' + session_id,
+            url=self.cloud_browser_api_host + '/session/' + self._path_segment(session_id),
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2411,7 +2417,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/run/' + run_id + '/video',
+            url=self.cloud_browser_api_host + '/run/' + self._path_segment(run_id) + '/video',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, 120),  # Videos can be large
@@ -2460,7 +2466,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/extension/' + extension_id,
+            url=self.cloud_browser_api_host + '/extension/' + self._path_segment(extension_id),
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2528,7 +2534,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='DELETE',
-            url=self.cloud_browser_api_host + '/extension/' + extension_id,
+            url=self.cloud_browser_api_host + '/extension/' + self._path_segment(extension_id),
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2632,7 +2638,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id,
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id),
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2668,7 +2674,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='PATCH',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id,
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id),
             params={'key': self.key},
             json=body,
             verify=self.verify,
@@ -2691,7 +2697,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='DELETE',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id,
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id),
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2718,7 +2724,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/rotate',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/rotate',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2740,7 +2746,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='GET',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/item',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/item',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2788,7 +2794,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/item',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/item',
             params={'key': self.key},
             json=body,
             verify=self.verify,
@@ -2865,7 +2871,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='PATCH',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/item/' + item_id,
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/item/' + self._path_segment(item_id),
             params={'key': self.key},
             json=body,
             verify=self.verify,
@@ -2886,7 +2892,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='DELETE',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/item/' + item_id,
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/item/' + self._path_segment(item_id),
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2956,7 +2962,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/service',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/service',
             params={'key': self.key},
             json=body,
             verify=self.verify,
@@ -3026,7 +3032,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='PATCH',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/service',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/service',
             params={'key': self.key},
             json=body,
             verify=self.verify,
@@ -3055,7 +3061,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='DELETE',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/service',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/service',
             params={'key': self.key, 'keep_items': 'true' if keep_items else 'false'},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3087,7 +3093,7 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/service/sync',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/service/sync',
             params={'key': self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.DEFAULT_VAULT_SYNC_API_READ_TIMEOUT),
@@ -3146,7 +3152,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response = yield Call(
             method='POST',
-            url=self.cloud_browser_api_host + '/vault/' + vault_id + '/service/test',
+            url=self.cloud_browser_api_host + '/vault/' + self._path_segment(vault_id) + '/service/test',
             params={'key': self.key},
             # No body at all rather than "{}": the server reads a probe with no
             # content length as "use the token sealed in the vault".

@@ -8,6 +8,12 @@
   `run_id`.
 - `cloud_browser_run_stop(run_id)`: terminates a Cloud Browser run by its run id. It is sent once.
 
+### Fixed
+
+- The Cloud Browser calls percent-encode each session, run, extension, vault and vault item id as one segment of the
+  URL path: an id holding `/`, `?` or `#` reached another route, or moved the rest of the path into the query or the
+  fragment.
+
 ## 2.1.0 (2026-12-04)
 
 ### Added

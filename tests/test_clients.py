@@ -781,6 +781,62 @@ def test_a_cloud_browser_call_of_an_unknown_id_raises_its_404(kind, call, ident)
     assert raised.value.response.status_code == 404
 
 
+# An id holding '/', '?' and a space, and the one path segment each id must become.
+ODD_ID = 'a/b?c d'
+ODD_ID_ESCAPED = 'a%2Fb%3Fc%20d'
+
+# Every Cloud Browser call that puts an id into its path, each id the odd one.
+CLOUD_BROWSER_ID_PATHS = [
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_session_stop(ODD_ID), 'POST', '/session/' + ODD_ID_ESCAPED + '/stop', id='session stop'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_session(ODD_ID), 'GET', '/session/' + ODD_ID_ESCAPED, id='session'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_playback(ODD_ID), 'GET', '/run/' + ODD_ID_ESCAPED + '/playback', id='run playback'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_run_info(ODD_ID), 'GET', '/run/' + ODD_ID_ESCAPED + '/info', id='run info'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_run_stop(ODD_ID), 'POST', '/run/' + ODD_ID_ESCAPED + '/stop', id='run stop'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_video(ODD_ID), 'GET', '/run/' + ODD_ID_ESCAPED + '/video', id='run video'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_extension_get(ODD_ID), 'GET', '/extension/' + ODD_ID_ESCAPED, id='extension get'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_extension_delete(ODD_ID), 'DELETE', '/extension/' + ODD_ID_ESCAPED, id='extension delete'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_get(ODD_ID), 'GET', '/vault/' + ODD_ID_ESCAPED, id='vault get'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_update(ODD_ID, name='vault'), 'PATCH', '/vault/' + ODD_ID_ESCAPED, id='vault update'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_delete(ODD_ID), 'DELETE', '/vault/' + ODD_ID_ESCAPED, id='vault delete'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_rotate(ODD_ID, 'vault-key'), 'POST', '/vault/' + ODD_ID_ESCAPED + '/rotate', id='vault rotate'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_item_list(ODD_ID), 'GET', '/vault/' + ODD_ID_ESCAPED + '/item', id='vault item list'),
+    pytest.param(
+        lambda scrapfly: scrapfly.cloud_browser_vault_item_create(ODD_ID, 'vault-key', 'password', 'login', 'https://web-scraping.dev', {'password': 'secret'}),
+        'POST', '/vault/' + ODD_ID_ESCAPED + '/item', id='vault item create',
+    ),
+    pytest.param(
+        lambda scrapfly: scrapfly.cloud_browser_vault_item_update(ODD_ID, ODD_ID, label='login'),
+        'PATCH', '/vault/' + ODD_ID_ESCAPED + '/item/' + ODD_ID_ESCAPED, id='vault item update',
+    ),
+    pytest.param(
+        lambda scrapfly: scrapfly.cloud_browser_vault_item_delete(ODD_ID, ODD_ID),
+        'DELETE', '/vault/' + ODD_ID_ESCAPED + '/item/' + ODD_ID_ESCAPED, id='vault item delete',
+    ),
+    pytest.param(
+        lambda scrapfly: scrapfly.cloud_browser_vault_service_link(ODD_ID, 'vault-key', 'token', {'vault_name': 'vault'}),
+        'POST', '/vault/' + ODD_ID_ESCAPED + '/service', id='vault service link',
+    ),
+    pytest.param(
+        lambda scrapfly: scrapfly.cloud_browser_vault_service_update(ODD_ID, linked_service_data={'vault_name': 'vault'}),
+        'PATCH', '/vault/' + ODD_ID_ESCAPED + '/service', id='vault service update',
+    ),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_service_unlink(ODD_ID), 'DELETE', '/vault/' + ODD_ID_ESCAPED + '/service', id='vault service unlink'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_service_sync(ODD_ID, 'vault-key'), 'POST', '/vault/' + ODD_ID_ESCAPED + '/service/sync', id='vault service sync'),
+    pytest.param(lambda scrapfly: scrapfly.cloud_browser_vault_service_test(ODD_ID, 'vault-key'), 'POST', '/vault/' + ODD_ID_ESCAPED + '/service/test', id='vault service test'),
+]
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('call, method, path', CLOUD_BROWSER_ID_PATHS)
+def test_a_cloud_browser_call_sends_each_id_as_one_escaped_path_segment(kind, call, method, path):
+    async def scenario(scrapfly):
+        return await resolve(call(scrapfly))
+
+    _, seen = run(kind, lambda seen: json_reply({}), scenario)
+
+    assert [(s.method, s.path) for s in seen] == [(method, path)]
+
+
 @pytest.mark.parametrize('kind', CLIENTS)
 def test_extension_upload_is_sent_as_multipart(kind, tmp_path):
     extension = tmp_path / 'ext.zip'
