@@ -418,9 +418,13 @@ CAPTURE_AND_EXTRACTION = [
 RUN_BY_THE_API = [
     pytest.param(lambda scrapfly: scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/')), id='scrape'),
     *CAPTURE_AND_EXTRACTION,
+    pytest.param(lambda scrapfly: scrapfly.crawl_search(crawl_ids=['0198aaaa'], query='product'), id='crawl-search'),
+]
+
+# The crawl creates: a seed URL, sent as JSON, and a URL list, sent as a multipart upload.
+CRAWL_CREATES = [
     pytest.param(lambda scrapfly: scrapfly.start_crawl(CrawlerConfig(url='https://web-scraping.dev/')), id='start-crawl'),
     pytest.param(lambda scrapfly: scrapfly.start_crawl(CrawlerConfig(url_list=['https://web-scraping.dev/product/1'])), id='start-crawl-url-list'),
-    pytest.param(lambda scrapfly: scrapfly.crawl_search(crawl_ids=['0198aaaa'], query='product'), id='crawl-search'),
 ]
 
 # The reads of a result: one whose read times out is sent again.
@@ -561,12 +565,17 @@ def test_an_error_envelope_with_upstream_errors_allowed_is_returned(kind):
 UNSAFE_TO_REPEAT = [
     pytest.param(lambda scrapfly: scrapfly.cancel_crawl('7c7a7c3e'), id='crawl cancel'),
     pytest.param(lambda scrapfly: scrapfly.cloud_browser_run_stop('run-1'), id='cloud browser run stop'),
+    *CRAWL_CREATES,
 ]
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
 @pytest.mark.parametrize('call', UNSAFE_TO_REPEAT)
-def test_a_call_unsafe_to_repeat_is_sent_once(kind, call, monkeypatch):
+@pytest.mark.parametrize('reply', [
+    pytest.param(DROP, id='dropped connection'),
+    pytest.param((502, {'content-type': 'text/plain'}, [b'Bad Gateway']), id='bad gateway'),
+])
+def test_a_call_unsafe_to_repeat_is_sent_once(kind, call, reply, monkeypatch):
     async def scenario(scrapfly):
         return await resolve(call(scrapfly))
 
@@ -575,12 +584,43 @@ def test_a_call_unsafe_to_repeat_is_sent_once(kind, call, monkeypatch):
     def server(request: Seen):
         seen.append(request)
 
-        return DROP
+        return reply
 
-    with pytest.raises((requests.ConnectionError, httpx.TransportError)):
+    with pytest.raises((ScrapflyError, requests.RequestException, httpx.TransportError)):
         run(kind, server, scenario, monkeypatch)
 
     assert len(seen) == 1
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('config, content_type, parts', [
+    pytest.param(
+        CrawlerConfig(url='https://web-scraping.dev/', page_limit=5),
+        'application/json',
+        [b'"url": "https://web-scraping.dev/"', b'"page_limit": 5'],
+        id='seed url',
+    ),
+    pytest.param(
+        CrawlerConfig(url_list=['https://web-scraping.dev/product/1', 'https://web-scraping.dev/product/2'], page_limit=5),
+        'multipart/form-data; boundary=',
+        [
+            b'name="config"; filename="config.json"', b'"page_limit": 5',
+            b'name="urls"; filename="urls.txt"', b'https://web-scraping.dev/product/1\nhttps://web-scraping.dev/product/2',
+        ],
+        id='url list',
+    ),
+])
+def test_a_crawl_create_sends_its_config_in_the_body_of_its_kind(kind, config, content_type, parts):
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.start_crawl(config))
+
+    started, seen = run(kind, lambda seen: ANSWERS['/crawl'], scenario)
+
+    assert started.uuid == '0198aaaa'
+    assert [(s.method, s.path) for s in seen] == [('POST', '/crawl')]
+    assert seen[0].headers['content-type'].startswith(content_type)
+    assert all(part in seen[0].body for part in parts), seen[0].body
+    assert b'url_list' not in seen[0].body
 
 
 SSE = (

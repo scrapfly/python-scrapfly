@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- `start_crawl()` and `Crawl.crawl()` send the crawl create once: a retry after a dropped connection could start a
+  second crawl of the same seed.
 - `cancel_crawl()` and `Crawl.cancel()` send `POST /crawl/{uuid}/cancel`: the `DELETE /crawl/{uuid}` they sent is
   not a route of the API, which answered 404 and left the crawl running.
 - The Cloud Browser calls percent-encode each session, run, extension, vault and vault item id as one segment of the

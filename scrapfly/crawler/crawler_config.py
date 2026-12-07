@@ -4,6 +4,7 @@ Crawler API Configuration
 This module provides the CrawlerConfig class for configuring crawler jobs.
 """
 
+import json
 from typing import Optional, List, Dict, Literal, Union
 from ..api_config import BaseApiConfig
 from ..scrape_config import _UNSET, _Unset, _resolve_unblocker
@@ -384,3 +385,21 @@ class CrawlerConfig(BaseApiConfig):
             if urls:
                 urls_blob = "\n".join(urls)
         return {'config': body, 'urls': urls_blob}
+
+    def to_request_body(self) -> Dict:
+        """
+        The body of ``POST /crawl``, as the keyword arguments of ``requests.request``.
+
+        An explicit ``url_list`` is sent as ``multipart/form-data``, a ``config`` JSON part and a ``urls`` text part;
+        any other configuration as one JSON object.
+
+        :return: ``{'files': ...}`` for a URL list, ``{'json': ...}`` otherwise
+        """
+        parts = self.to_multipart_parts()
+        if parts['urls'] is None:
+            return {'json': parts['config']}
+
+        return {'files': {
+            'config': ('config.json', json.dumps(parts['config']).encode('utf-8'), 'application/json'),
+            'urls': ('urls.txt', parts['urls'].encode('utf-8'), 'text/plain'),
+        }}

@@ -162,12 +162,13 @@ from scrapfly import ScrapflyClient
 scrapfly = ScrapflyClient(key='__API_KEY__', web_scraping_api_read_timeout=200)
 ```
 
-- `scrape()`, `screenshot()`, `extract()`, `start_crawl()` and `crawl_search()` are sent once when their read
-  times out, and the timeout is raised at once: `requests.ReadTimeout` from `ScrapflyClient` (a
-  `requests.ConnectionError` when the body stopped arriving), `httpx.ReadTimeout` from `AsyncScrapflyClient`.
-  `ScrapflyMiddleware` does not retry it either.
+- `scrape()`, `screenshot()`, `extract()` and `crawl_search()` are sent once when their read times out, and the
+  timeout is raised at once: `requests.ReadTimeout` from `ScrapflyClient` (a `requests.ConnectionError` when the body
+  stopped arriving), `httpx.ReadTimeout` from `AsyncScrapflyClient`. `ScrapflyMiddleware` does not retry it either.
 - When the connection cannot be made or drops before the answer, they are sent again with an exponential backoff,
   up to 5 times in all.
+- `start_crawl()` is sent once: a dropped connection or a 5xx answer is raised, and the crawl may have started all the
+  same.
 - The reads of a crawl (`get_crawl_status()`, `get_crawl_urls()`, `get_crawl_contents()`, `get_crawl_artifact()`,
   `crawl_refresh_history()`) are sent again on a read timeout too.
 

@@ -1394,6 +1394,8 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         Start a crawler job
 
+        It is sent once: a dropped connection or a 5xx answer is raised, and the crawl may have started all the same.
+
         :param crawler_config: CrawlerConfig
         :return: CrawlerStartResponse with UUID and initial status
 
@@ -1412,57 +1414,28 @@ class ScrapflyApi(ScheduleClientMixin):
             print(f"Crawler started: {response.uuid}")
             ```
         """
-        # POST /crawl accepts two body formats:
-        #   - application/json: the entire crawler configuration as JSON.
-        #     Used for seed-URL crawls and remote_url_list crawls.
-        #   - multipart/form-data: a 'config' JSON part and a 'urls' text part
-        #     (one URL per line). Used only when the caller provides an
-        #     in-memory url_list, so we can stream it as a file payload
-        #     instead of inlining it into the JSON body.
-        parts = crawler_config.to_multipart_parts()
-        urls_blob = parts['urls']
         query_params = {'key': self.key}
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
         url = f'{self.host}/crawl'
+        body = crawler_config.to_request_body()
 
-        logger.debug(f"Crawler API POST {url}?key=***")
+        logger.debug(f"Crawler API POST {url}?key=*** with a {'multipart' if 'files' in body else 'JSON'} body")
 
-        if urls_blob is not None:
-            config_body = json.dumps(parts['config']).encode('utf-8')
-            files = {
-                'config': ('config.json', config_body, 'application/json'),
-                'urls': ('urls.txt', urls_blob.encode('utf-8'), 'text/plain'),
-            }
-            logger.debug(
-                f"Crawler API multipart config: {parts['config']} ; "
-                f"urls part: {len(urls_blob.splitlines())} URL(s)"
-            )
-            response = yield Call(tries=5, retry_read_timeout=False,
-                method='POST',
-                url=url,
-                params=query_params,
-                files=files,
-                timeout=timeout,
-                headers={'User-Agent': self.ua},
-                verify=self.verify
-            )
-        else:
-            logger.debug(f"Crawler API body: {parts['config']}")
-            response = yield Call(tries=5, retry_read_timeout=False,
-                method='POST',
-                url=url,
-                params=query_params,
-                json=parts['config'],
-                timeout=timeout,
-                headers={'User-Agent': self.ua},
-                verify=self.verify
-            )
+        response = yield Call(
+            method='POST',
+            url=url,
+            params=query_params,
+            timeout=timeout,
+            headers={'User-Agent': self.ua},
+            verify=self.verify,
+            **body,
+        )
 
         if response.status_code not in (200, 201):
             # Log error details for debugging
             try:
                 error_detail = response.json()
-            except (ValueError, Exception):
+            except ValueError:
                 error_detail = response.text
             logger.debug(f"Crawler API error ({response.status_code}): {error_detail}")
             self._handle_crawler_error_response(response)
