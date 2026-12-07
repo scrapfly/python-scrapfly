@@ -1526,8 +1526,8 @@ class ScrapflyApi(ScheduleClientMixin):
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
 
         response = yield Call(
-            method='DELETE',
-            url=f'{self.host}/crawl/{self._path_segment(crawl_uuid)}',
+            method='POST',
+            url=f'{self.host}/crawl/{self._path_segment(crawl_uuid)}/cancel',
             params={'key': self.key},
             timeout=timeout,
             headers={'User-Agent': self.ua},

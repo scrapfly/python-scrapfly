@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- `cancel_crawl()` and `Crawl.cancel()` send `POST /crawl/{uuid}/cancel`: the `DELETE /crawl/{uuid}` they sent is
+  not a route of the API, which answered 404 and left the crawl running.
 - The Cloud Browser calls percent-encode each session, run, extension, vault and vault item id as one segment of the
   URL path: an id holding `/`, `?` or `#` reached another route, or moved the rest of the path into the query or the
   fragment.

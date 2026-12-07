@@ -829,7 +829,7 @@ CLOUD_BROWSER_ID_PATHS = [
 # Every Crawler API call that puts a crawl's uuid into its path, the uuid the odd id.
 CRAWL_UUID_PATHS = [
     pytest.param(lambda scrapfly: scrapfly.get_crawl_status(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/status', id='crawl status'),
-    pytest.param(lambda scrapfly: scrapfly.cancel_crawl(ODD_ID), 'DELETE', '/crawl/' + ODD_ID_ESCAPED, id='crawl cancel'),
+    pytest.param(lambda scrapfly: scrapfly.cancel_crawl(ODD_ID), 'POST', '/crawl/' + ODD_ID_ESCAPED + '/cancel', id='crawl cancel'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_artifact(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/artifact', id='crawl artifact'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_contents(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/contents', id='crawl contents'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_urls(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/urls', id='crawl urls'),
