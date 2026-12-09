@@ -1228,7 +1228,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
 
         # Build URL with formats parameter
         formats_str = &#39;,&#39;.join(formats)
-        url = f&#34;{self._client.host}/crawl/{self._uuid}/contents/batch&#34;
+        url = f&#34;{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch&#34;
         params = {
             &#39;key&#39;: self._client.key,
             &#39;formats&#39;: formats_str
@@ -2033,7 +2033,7 @@ if crawl.read('https://web-scraping.dev/missing') is None:
 
     # Build URL with formats parameter
     formats_str = &#39;,&#39;.join(formats)
-    url = f&#34;{self._client.host}/crawl/{self._uuid}/contents/batch&#34;
+    url = f&#34;{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch&#34;
     params = {
         &#39;key&#39;: self._client.key,
         &#39;formats&#39;: formats_str
@@ -4122,7 +4122,25 @@ For HAR: iterates through all entries (HAR only contains responses)</p>
             urls = body.pop(&#39;url_list&#39;)
             if urls:
                 urls_blob = &#34;\n&#34;.join(urls)
-        return {&#39;config&#39;: body, &#39;urls&#39;: urls_blob}</code></pre>
+        return {&#39;config&#39;: body, &#39;urls&#39;: urls_blob}
+
+    def to_request_body(self) -&gt; Dict:
+        &#34;&#34;&#34;
+        The body of ``POST /crawl``, as the keyword arguments of ``requests.request``.
+
+        An explicit ``url_list`` is sent as ``multipart/form-data``, a ``config`` JSON part and a ``urls`` text part;
+        any other configuration as one JSON object.
+
+        :return: ``{&#39;files&#39;: ...}`` for a URL list, ``{&#39;json&#39;: ...}`` otherwise
+        &#34;&#34;&#34;
+        parts = self.to_multipart_parts()
+        if parts[&#39;urls&#39;] is None:
+            return {&#39;json&#39;: parts[&#39;config&#39;]}
+
+        return {&#39;files&#39;: {
+            &#39;config&#39;: (&#39;config.json&#39;, json.dumps(parts[&#39;config&#39;]).encode(&#39;utf-8&#39;), &#39;application/json&#39;),
+            &#39;urls&#39;: (&#39;urls.txt&#39;, parts[&#39;urls&#39;].encode(&#39;utf-8&#39;), &#39;text/plain&#39;),
+        }}</code></pre>
 </details>
 <div class="desc"><p>Configuration for Scrapfly Crawler API</p>
 <p>The Crawler API performs recursive website crawling with advanced
@@ -4384,6 +4402,37 @@ the key entirely, which is how "disabled" has always been expressed.</p></div>
 (only present when an explicit URL list was provided)</li>
 </ul>
 <p>:return: dict with keys <code>config</code> (dict) and <code>urls</code> (Optional[str])</p></div>
+</dd>
+<dt id="scrapfly.crawler.CrawlerConfig.to_request_body"><code class="name flex">
+<span>def <span class="ident">to_request_body</span></span>(<span>self) ‑> Dict</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def to_request_body(self) -&gt; Dict:
+    &#34;&#34;&#34;
+    The body of ``POST /crawl``, as the keyword arguments of ``requests.request``.
+
+    An explicit ``url_list`` is sent as ``multipart/form-data``, a ``config`` JSON part and a ``urls`` text part;
+    any other configuration as one JSON object.
+
+    :return: ``{&#39;files&#39;: ...}`` for a URL list, ``{&#39;json&#39;: ...}`` otherwise
+    &#34;&#34;&#34;
+    parts = self.to_multipart_parts()
+    if parts[&#39;urls&#39;] is None:
+        return {&#39;json&#39;: parts[&#39;config&#39;]}
+
+    return {&#39;files&#39;: {
+        &#39;config&#39;: (&#39;config.json&#39;, json.dumps(parts[&#39;config&#39;]).encode(&#39;utf-8&#39;), &#39;application/json&#39;),
+        &#39;urls&#39;: (&#39;urls.txt&#39;, parts[&#39;urls&#39;].encode(&#39;utf-8&#39;), &#39;text/plain&#39;),
+    }}</code></pre>
+</details>
+<div class="desc"><p>The body of <code>POST /crawl</code>, as the keyword arguments of <code>requests.request</code>.</p>
+<p>An explicit <code>url_list</code> is sent as <code>multipart/form-data</code>, a <code>config</code> JSON part and a <code>urls</code> text part;
+any other configuration as one JSON object.</p>
+<p>:return: <code>{'files': ...}</code> for a URL list, <code>{'json': ...}</code> otherwise</p></div>
 </dd>
 </dl>
 </dd>
@@ -9489,6 +9538,7 @@ HTTP transaction or metadata.</p></div>
 <li><code><a title="scrapfly.crawler.CrawlerConfig.asp" href="#scrapfly.crawler.CrawlerConfig.asp">asp</a></code></li>
 <li><code><a title="scrapfly.crawler.CrawlerConfig.to_api_params" href="#scrapfly.crawler.CrawlerConfig.to_api_params">to_api_params</a></code></li>
 <li><code><a title="scrapfly.crawler.CrawlerConfig.to_multipart_parts" href="#scrapfly.crawler.CrawlerConfig.to_multipart_parts">to_multipart_parts</a></code></li>
+<li><code><a title="scrapfly.crawler.CrawlerConfig.to_request_body" href="#scrapfly.crawler.CrawlerConfig.to_request_body">to_request_body</a></code></li>
 <li><code><a title="scrapfly.crawler.CrawlerConfig.unblocker" href="#scrapfly.crawler.CrawlerConfig.unblocker">unblocker</a></code></li>
 </ul>
 </li>

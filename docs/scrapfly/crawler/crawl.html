@@ -948,7 +948,7 @@ of a crawler job, making it easy to start, monitor, and retrieve results.</p>
 
         # Build URL with formats parameter
         formats_str = &#39;,&#39;.join(formats)
-        url = f&#34;{self._client.host}/crawl/{self._uuid}/contents/batch&#34;
+        url = f&#34;{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch&#34;
         params = {
             &#39;key&#39;: self._client.key,
             &#39;formats&#39;: formats_str
@@ -1753,7 +1753,7 @@ if crawl.read('https://web-scraping.dev/missing') is None:
 
     # Build URL with formats parameter
     formats_str = &#39;,&#39;.join(formats)
-    url = f&#34;{self._client.host}/crawl/{self._uuid}/contents/batch&#34;
+    url = f&#34;{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch&#34;
     params = {
         &#39;key&#39;: self._client.key,
         &#39;formats&#39;: formats_str

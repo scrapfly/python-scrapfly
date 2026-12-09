@@ -1502,6 +1502,8 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         Start a crawler job
 
+        It is sent once: a dropped connection or a 5xx answer is raised, and the crawl may have started all the same.
+
         :param crawler_config: CrawlerConfig
         :return: CrawlerStartResponse with UUID and initial status
 
@@ -1520,57 +1522,28 @@ whatever charset the Content-Type names or omits.</p></div>
             print(f&#34;Crawler started: {response.uuid}&#34;)
             ```
         &#34;&#34;&#34;
-        # POST /crawl accepts two body formats:
-        #   - application/json: the entire crawler configuration as JSON.
-        #     Used for seed-URL crawls and remote_url_list crawls.
-        #   - multipart/form-data: a &#39;config&#39; JSON part and a &#39;urls&#39; text part
-        #     (one URL per line). Used only when the caller provides an
-        #     in-memory url_list, so we can stream it as a file payload
-        #     instead of inlining it into the JSON body.
-        parts = crawler_config.to_multipart_parts()
-        urls_blob = parts[&#39;urls&#39;]
         query_params = {&#39;key&#39;: self.key}
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
         url = f&#39;{self.host}/crawl&#39;
+        body = crawler_config.to_request_body()
 
-        logger.debug(f&#34;Crawler API POST {url}?key=***&#34;)
+        logger.debug(f&#34;Crawler API POST {url}?key=*** with a {&#39;multipart&#39; if &#39;files&#39; in body else &#39;JSON&#39;} body&#34;)
 
-        if urls_blob is not None:
-            config_body = json.dumps(parts[&#39;config&#39;]).encode(&#39;utf-8&#39;)
-            files = {
-                &#39;config&#39;: (&#39;config.json&#39;, config_body, &#39;application/json&#39;),
-                &#39;urls&#39;: (&#39;urls.txt&#39;, urls_blob.encode(&#39;utf-8&#39;), &#39;text/plain&#39;),
-            }
-            logger.debug(
-                f&#34;Crawler API multipart config: {parts[&#39;config&#39;]} ; &#34;
-                f&#34;urls part: {len(urls_blob.splitlines())} URL(s)&#34;
-            )
-            response = yield Call(tries=5, retry_read_timeout=False,
-                method=&#39;POST&#39;,
-                url=url,
-                params=query_params,
-                files=files,
-                timeout=timeout,
-                headers={&#39;User-Agent&#39;: self.ua},
-                verify=self.verify
-            )
-        else:
-            logger.debug(f&#34;Crawler API body: {parts[&#39;config&#39;]}&#34;)
-            response = yield Call(tries=5, retry_read_timeout=False,
-                method=&#39;POST&#39;,
-                url=url,
-                params=query_params,
-                json=parts[&#39;config&#39;],
-                timeout=timeout,
-                headers={&#39;User-Agent&#39;: self.ua},
-                verify=self.verify
-            )
+        response = yield Call(
+            method=&#39;POST&#39;,
+            url=url,
+            params=query_params,
+            timeout=timeout,
+            headers={&#39;User-Agent&#39;: self.ua},
+            verify=self.verify,
+            **body,
+        )
 
         if response.status_code not in (200, 201):
             # Log error details for debugging
             try:
                 error_detail = response.json()
-            except (ValueError, Exception):
+            except ValueError:
                 error_detail = response.text
             logger.debug(f&#34;Crawler API error ({response.status_code}): {error_detail}&#34;)
             self._handle_crawler_error_response(response)
@@ -1601,7 +1574,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/status&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/status&#39;,
             params={&#39;key&#39;: self.key},  # key as query param (already correct)
             timeout=timeout,
             headers={&#39;User-Agent&#39;: self.ua},
@@ -1634,8 +1607,8 @@ whatever charset the Content-Type names or omits.</p></div>
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
 
         response = yield Call(
-            method=&#39;DELETE&#39;,
-            url=f&#39;{self.host}/crawl/{crawl_uuid}&#39;,
+            method=&#39;POST&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(crawl_uuid)}/cancel&#39;,
             params={&#39;key&#39;: self.key},
             timeout=timeout,
             headers={&#39;User-Agent&#39;: self.ua},
@@ -1689,7 +1662,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/artifact&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/artifact&#39;,
             params={
                 &#39;key&#39;: self.key,
                 &#39;type&#39;: artifact_type
@@ -1741,7 +1714,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/contents&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/contents&#39;,
             params=params,
             timeout=timeout,
             headers={&#39;User-Agent&#39;: self.ua},
@@ -1801,7 +1774,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/urls&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/urls&#39;,
             params=params,
             timeout=timeout,
             headers={
@@ -2101,7 +2074,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;POST&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/refresh&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/refresh&#39;,
             params={&#39;key&#39;: self.key},
             timeout=timeout,
             headers={&#39;User-Agent&#39;: self.ua},
@@ -2165,7 +2138,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(tries=5, 
             method=&#39;PATCH&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/refresh&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/refresh&#39;,
             params={&#39;key&#39;: self.key},
             json=body,
             timeout=timeout,
@@ -2208,7 +2181,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
-            url=f&#39;{self.host}/crawl/{uuid}/refresh/history&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/refresh/history&#39;,
             params=params,
             timeout=timeout,
             headers={&#39;User-Agent&#39;: self.ua},
@@ -2270,6 +2243,19 @@ whatever charset the Content-Type names or omits.</p></div>
             browser_config = BrowserConfig()
 
         return browser_config.websocket_url(api_key=self.key, host=self.cloud_browser_host)
+
+    def cloud_browser_headers(self, browser_config: Optional[BrowserConfig] = None) -&gt; Dict[str, str]:
+        &#34;&#34;&#34;
+        Get the headers of the Cloud Browser WebSocket handshake.
+
+        :param browser_config: Optional BrowserConfig - the config given to `cloud_browser`
+        :return: Dict[str, str] - with `basic_auth=True`, the `Authorization: Basic`
+            header carrying this client&#39;s api_key; otherwise empty
+        &#34;&#34;&#34;
+        if browser_config is None:
+            browser_config = BrowserConfig()
+
+        return browser_config.websocket_headers(api_key=self.key)
 
     def cloud_browser_project_salt(self) -&gt; str:
         &#34;&#34;&#34;Return the deterministic project salt for this client&#39;s api_key.
@@ -2367,6 +2353,14 @@ whatever charset the Content-Type names or omits.</p></div>
 
         return response.json()
 
+    @staticmethod
+    def _path_segment(value: str) -&gt; str:
+        &#34;&#34;&#34;Percent-encode a value as one segment of a URL path, &#39;/&#39; included. An empty value, &#39;.&#39; or &#39;..&#39; raises ValueError.&#34;&#34;&#34;
+        if value in (&#39;&#39;, &#39;.&#39;, &#39;..&#39;):
+            raise ValueError(f&#39;an id must not be empty, &#34;.&#34; or &#34;..&#34;, got {value!r}&#39;)
+
+        return quote(value, safe=&#39;&#39;)
+
     @operation
     def cloud_browser_session_stop(self, session_id: str) -&gt; Steps[None]:
         &#34;&#34;&#34;
@@ -2375,7 +2369,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;POST&#39;,
-            url=self.cloud_browser_api_host + &#39;/session/&#39; + session_id + &#39;/stop&#39;,
+            url=self.cloud_browser_api_host + &#39;/session/&#39; + self._path_segment(session_id) + &#39;/stop&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2395,7 +2389,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;GET&#39;,
-            url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/playback&#39;,
+            url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/playback&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2419,7 +2413,54 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;GET&#39;,
-            url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/info&#39;,
+            url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/info&#39;,
+            params={&#39;key&#39;: self.key},
+            verify=self.verify,
+            timeout=(self.connect_timeout, self.default_read_timeout),
+            headers={
+                &#39;user-agent&#39;: self.ua
+            },
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    @operation
+    def cloud_browser_run_stop(self, run_id: str) -&gt; Steps[Dict]:
+        &#34;&#34;&#34;
+        Terminate a Cloud Browser run. The call is sent once: a stop that already went through answers 404.
+        :param run_id: The unique run identifier
+        :return: dict with success, run_id, session_id, message
+        &#34;&#34;&#34;
+        response = yield Call(
+            method=&#39;POST&#39;,
+            url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/stop&#39;,
+            params={&#39;key&#39;: self.key},
+            verify=self.verify,
+            timeout=(self.connect_timeout, self.default_read_timeout),
+            headers={
+                &#39;user-agent&#39;: self.ua
+            },
+        )
+
+        response.raise_for_status()
+
+        return response.json()
+
+    @operation
+    def cloud_browser_session(self, session_id: str) -&gt; Steps[Dict]:
+        &#34;&#34;&#34;
+        Get one running Cloud Browser session of the key&#39;s project and environment.
+        :param session_id: The session identifier
+        :return: dict with session_id, run_id, proxy_pool, start_time, runtime_ms, timeout, attached_at
+            (&#39;0001-01-01T00:00:00Z&#39; when no one attached), stop_url, bandwidth_up and bandwidth_down; and, only when
+            set, attached_by, env, project, annotations, mcp_endpoint, vnc_enabled, rtc_enabled, vnc_password (the
+            salted form &#39;&lt;project_salt&gt;-&lt;vnc_password&gt;&#39;), rtc_username and rtc_password
+        &#34;&#34;&#34;
+        response = yield Call(
+            method=&#39;GET&#39;,
+            url=self.cloud_browser_api_host + &#39;/session/&#39; + self._path_segment(session_id),
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2473,7 +2514,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;GET&#39;,
-            url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/video&#39;,
+            url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/video&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, 120),  # Videos can be large
@@ -2522,7 +2563,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;GET&#39;,
-            url=self.cloud_browser_api_host + &#39;/extension/&#39; + extension_id,
+            url=self.cloud_browser_api_host + &#39;/extension/&#39; + self._path_segment(extension_id),
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2590,7 +2631,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;DELETE&#39;,
-            url=self.cloud_browser_api_host + &#39;/extension/&#39; + extension_id,
+            url=self.cloud_browser_api_host + &#39;/extension/&#39; + self._path_segment(extension_id),
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2694,7 +2735,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;GET&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id),
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2730,7 +2771,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;PATCH&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id),
             params={&#39;key&#39;: self.key},
             json=body,
             verify=self.verify,
@@ -2753,7 +2794,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;DELETE&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id),
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2780,7 +2821,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;POST&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/rotate&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/rotate&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2802,7 +2843,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;GET&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -2850,7 +2891,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;POST&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item&#39;,
             params={&#39;key&#39;: self.key},
             json=body,
             verify=self.verify,
@@ -2927,7 +2968,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;PATCH&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item/&#39; + item_id,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item/&#39; + self._path_segment(item_id),
             params={&#39;key&#39;: self.key},
             json=body,
             verify=self.verify,
@@ -2948,7 +2989,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;DELETE&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item/&#39; + item_id,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item/&#39; + self._path_segment(item_id),
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3018,7 +3059,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;POST&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service&#39;,
             params={&#39;key&#39;: self.key},
             json=body,
             verify=self.verify,
@@ -3088,7 +3129,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;PATCH&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service&#39;,
             params={&#39;key&#39;: self.key},
             json=body,
             verify=self.verify,
@@ -3117,7 +3158,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;DELETE&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service&#39;,
             params={&#39;key&#39;: self.key, &#39;keep_items&#39;: &#39;true&#39; if keep_items else &#39;false&#39;},
             verify=self.verify,
             timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3149,7 +3190,7 @@ whatever charset the Content-Type names or omits.</p></div>
         &#34;&#34;&#34;
         response = yield Call(
             method=&#39;POST&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service/sync&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service/sync&#39;,
             params={&#39;key&#39;: self.key},
             verify=self.verify,
             timeout=(self.connect_timeout, self.DEFAULT_VAULT_SYNC_API_READ_TIMEOUT),
@@ -3208,7 +3249,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response = yield Call(
             method=&#39;POST&#39;,
-            url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service/test&#39;,
+            url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service/test&#39;,
             params={&#39;key&#39;: self.key},
             # No body at all rather than &#34;{}&#34;: the server reads a probe with no
             # content length as &#34;use the token sealed in the vault&#34;.
@@ -3439,8 +3480,8 @@ def cancel_crawl(self, crawl_uuid: str) -&gt; Steps[bool]:
     timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
 
     response = yield Call(
-        method=&#39;DELETE&#39;,
-        url=f&#39;{self.host}/crawl/{crawl_uuid}&#39;,
+        method=&#39;POST&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(crawl_uuid)}/cancel&#39;,
         params={&#39;key&#39;: self.key},
         timeout=timeout,
         headers={&#39;User-Agent&#39;: self.ua},
@@ -3584,7 +3625,7 @@ def cloud_browser_extension_delete(self, extension_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;DELETE&#39;,
-        url=self.cloud_browser_api_host + &#39;/extension/&#39; + extension_id,
+        url=self.cloud_browser_api_host + &#39;/extension/&#39; + self._path_segment(extension_id),
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3617,7 +3658,7 @@ def cloud_browser_extension_get(self, extension_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;GET&#39;,
-        url=self.cloud_browser_api_host + &#39;/extension/&#39; + extension_id,
+        url=self.cloud_browser_api_host + &#39;/extension/&#39; + self._path_segment(extension_id),
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3736,6 +3777,32 @@ URL-based extensions auto-update on each browser session start.
 :param extension_url: URL to the .crx extension file
 :return: dict with 'extension' details and 'is_update' flag</p></div>
 </dd>
+<dt id="scrapfly.api.ScrapflyApi.cloud_browser_headers"><code class="name flex">
+<span>def <span class="ident">cloud_browser_headers</span></span>(<span>self,<br>browser_config: <a title="scrapfly.browser_config.BrowserConfig" href="browser_config.html#scrapfly.browser_config.BrowserConfig">BrowserConfig</a> | None = None) ‑> Dict[str, str]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def cloud_browser_headers(self, browser_config: Optional[BrowserConfig] = None) -&gt; Dict[str, str]:
+    &#34;&#34;&#34;
+    Get the headers of the Cloud Browser WebSocket handshake.
+
+    :param browser_config: Optional BrowserConfig - the config given to `cloud_browser`
+    :return: Dict[str, str] - with `basic_auth=True`, the `Authorization: Basic`
+        header carrying this client&#39;s api_key; otherwise empty
+    &#34;&#34;&#34;
+    if browser_config is None:
+        browser_config = BrowserConfig()
+
+    return browser_config.websocket_headers(api_key=self.key)</code></pre>
+</details>
+<div class="desc"><p>Get the headers of the Cloud Browser WebSocket handshake.</p>
+<p>:param browser_config: Optional BrowserConfig - the config given to <code>cloud_browser</code>
+:return: Dict[str, str] - with <code>basic_auth=True</code>, the <code>Authorization: Basic</code>
+header carrying this client's api_key; otherwise empty</p></div>
+</dd>
 <dt id="scrapfly.api.ScrapflyApi.cloud_browser_playback"><code class="name flex">
 <span>def <span class="ident">cloud_browser_playback</span></span>(<span>self, run_id: str) ‑> Steps[typing.Dict]</span>
 </code></dt>
@@ -3753,7 +3820,7 @@ def cloud_browser_playback(self, run_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;GET&#39;,
-        url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/playback&#39;,
+        url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/playback&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3812,7 +3879,7 @@ def cloud_browser_run_info(self, run_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;GET&#39;,
-        url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/info&#39;,
+        url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/info&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -3831,6 +3898,80 @@ A running run answers its cost so far.
 :return: dict with run_id, state ("running" or "finished"), start_time, end_time, runtime_ms, bandwidth_up,
 bandwidth_down, proxy_pool, session_id, success, error_code, api_credits</p></div>
 </dd>
+<dt id="scrapfly.api.ScrapflyApi.cloud_browser_run_stop"><code class="name flex">
+<span>def <span class="ident">cloud_browser_run_stop</span></span>(<span>self, run_id: str) ‑> Steps[typing.Dict]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@operation
+def cloud_browser_run_stop(self, run_id: str) -&gt; Steps[Dict]:
+    &#34;&#34;&#34;
+    Terminate a Cloud Browser run. The call is sent once: a stop that already went through answers 404.
+    :param run_id: The unique run identifier
+    :return: dict with success, run_id, session_id, message
+    &#34;&#34;&#34;
+    response = yield Call(
+        method=&#39;POST&#39;,
+        url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/stop&#39;,
+        params={&#39;key&#39;: self.key},
+        verify=self.verify,
+        timeout=(self.connect_timeout, self.default_read_timeout),
+        headers={
+            &#39;user-agent&#39;: self.ua
+        },
+    )
+
+    response.raise_for_status()
+
+    return response.json()</code></pre>
+</details>
+<div class="desc"><p>Terminate a Cloud Browser run. The call is sent once: a stop that already went through answers 404.
+:param run_id: The unique run identifier
+:return: dict with success, run_id, session_id, message</p></div>
+</dd>
+<dt id="scrapfly.api.ScrapflyApi.cloud_browser_session"><code class="name flex">
+<span>def <span class="ident">cloud_browser_session</span></span>(<span>self, session_id: str) ‑> Steps[typing.Dict]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@operation
+def cloud_browser_session(self, session_id: str) -&gt; Steps[Dict]:
+    &#34;&#34;&#34;
+    Get one running Cloud Browser session of the key&#39;s project and environment.
+    :param session_id: The session identifier
+    :return: dict with session_id, run_id, proxy_pool, start_time, runtime_ms, timeout, attached_at
+        (&#39;0001-01-01T00:00:00Z&#39; when no one attached), stop_url, bandwidth_up and bandwidth_down; and, only when
+        set, attached_by, env, project, annotations, mcp_endpoint, vnc_enabled, rtc_enabled, vnc_password (the
+        salted form &#39;&lt;project_salt&gt;-&lt;vnc_password&gt;&#39;), rtc_username and rtc_password
+    &#34;&#34;&#34;
+    response = yield Call(
+        method=&#39;GET&#39;,
+        url=self.cloud_browser_api_host + &#39;/session/&#39; + self._path_segment(session_id),
+        params={&#39;key&#39;: self.key},
+        verify=self.verify,
+        timeout=(self.connect_timeout, self.default_read_timeout),
+        headers={
+            &#39;user-agent&#39;: self.ua
+        },
+    )
+
+    response.raise_for_status()
+
+    return response.json()</code></pre>
+</details>
+<div class="desc"><p>Get one running Cloud Browser session of the key's project and environment.
+:param session_id: The session identifier
+:return: dict with session_id, run_id, proxy_pool, start_time, runtime_ms, timeout, attached_at
+('0001-01-01T00:00:00Z' when no one attached), stop_url, bandwidth_up and bandwidth_down; and, only when
+set, attached_by, env, project, annotations, mcp_endpoint, vnc_enabled, rtc_enabled, vnc_password (the
+salted form '<project_salt>-<vnc_password>'), rtc_username and rtc_password</p></div>
+</dd>
 <dt id="scrapfly.api.ScrapflyApi.cloud_browser_session_stop"><code class="name flex">
 <span>def <span class="ident">cloud_browser_session_stop</span></span>(<span>self, session_id: str) ‑> Steps[None]</span>
 </code></dt>
@@ -3847,7 +3988,7 @@ def cloud_browser_session_stop(self, session_id: str) -&gt; Steps[None]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;POST&#39;,
-        url=self.cloud_browser_api_host + &#39;/session/&#39; + session_id + &#39;/stop&#39;,
+        url=self.cloud_browser_api_host + &#39;/session/&#39; + self._path_segment(session_id) + &#39;/stop&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4058,7 +4199,7 @@ def cloud_browser_vault_delete(self, vault_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;DELETE&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id),
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4091,7 +4232,7 @@ def cloud_browser_vault_get(self, vault_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;GET&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id),
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4151,7 +4292,7 @@ def cloud_browser_vault_item_create(
 
     response = yield Call(
         method=&#39;POST&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item&#39;,
         params={&#39;key&#39;: self.key},
         json=body,
         verify=self.verify,
@@ -4196,7 +4337,7 @@ def cloud_browser_vault_item_delete(self, vault_id: str, item_id: str) -&gt; Ste
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;DELETE&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item/&#39; + item_id,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item/&#39; + self._path_segment(item_id),
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4230,7 +4371,7 @@ def cloud_browser_vault_item_list(self, vault_id: str) -&gt; Steps[Dict]:
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;GET&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4316,7 +4457,7 @@ def cloud_browser_vault_item_update(
 
     response = yield Call(
         method=&#39;PATCH&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/item/&#39; + item_id,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/item/&#39; + self._path_segment(item_id),
         params={&#39;key&#39;: self.key},
         json=body,
         verify=self.verify,
@@ -4398,7 +4539,7 @@ def cloud_browser_vault_rotate(self, vault_id: str, current_vault_key: str) -&gt
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;POST&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/rotate&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/rotate&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4475,7 +4616,7 @@ def cloud_browser_vault_service_link(
 
     response = yield Call(
         method=&#39;POST&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service&#39;,
         params={&#39;key&#39;: self.key},
         json=body,
         verify=self.verify,
@@ -4543,7 +4684,7 @@ def cloud_browser_vault_service_sync(self, vault_id: str, vault_key: str) -&gt; 
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;POST&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service/sync&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service/sync&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, self.DEFAULT_VAULT_SYNC_API_READ_TIMEOUT),
@@ -4623,7 +4764,7 @@ def cloud_browser_vault_service_test(
 
     response = yield Call(
         method=&#39;POST&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service/test&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service/test&#39;,
         params={&#39;key&#39;: self.key},
         # No body at all rather than &#34;{}&#34;: the server reads a probe with no
         # content length as &#34;use the token sealed in the vault&#34;.
@@ -4680,7 +4821,7 @@ def cloud_browser_vault_service_unlink(self, vault_id: str, keep_items: bool = T
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;DELETE&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service&#39;,
         params={&#39;key&#39;: self.key, &#39;keep_items&#39;: &#39;true&#39; if keep_items else &#39;false&#39;},
         verify=self.verify,
         timeout=(self.connect_timeout, self.default_read_timeout),
@@ -4766,7 +4907,7 @@ def cloud_browser_vault_service_update(
 
     response = yield Call(
         method=&#39;PATCH&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id + &#39;/service&#39;,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id) + &#39;/service&#39;,
         params={&#39;key&#39;: self.key},
         json=body,
         verify=self.verify,
@@ -4827,7 +4968,7 @@ def cloud_browser_vault_update(
 
     response = yield Call(
         method=&#39;PATCH&#39;,
-        url=self.cloud_browser_api_host + &#39;/vault/&#39; + vault_id,
+        url=self.cloud_browser_api_host + &#39;/vault/&#39; + self._path_segment(vault_id),
         params={&#39;key&#39;: self.key},
         json=body,
         verify=self.verify,
@@ -4866,7 +5007,7 @@ def cloud_browser_video(self, run_id: str, save_path: Optional[str] = None) -&gt
     &#34;&#34;&#34;
     response = yield Call(
         method=&#39;GET&#39;,
-        url=self.cloud_browser_api_host + &#39;/run/&#39; + run_id + &#39;/video&#39;,
+        url=self.cloud_browser_api_host + &#39;/run/&#39; + self._path_segment(run_id) + &#39;/video&#39;,
         params={&#39;key&#39;: self.key},
         verify=self.verify,
         timeout=(self.connect_timeout, 120),  # Videos can be large
@@ -5220,7 +5361,7 @@ def crawl_refresh_history(self, uuid: str, limit: Optional[int] = None) -&gt; St
 
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/refresh/history&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/refresh/history&#39;,
         params=params,
         timeout=timeout,
         headers={&#39;User-Agent&#39;: self.ua},
@@ -5289,7 +5430,7 @@ def crawl_refresh_now(self, uuid: str) -&gt; Steps[CrawlerRefreshState]:
 
     response = yield Call(
         method=&#39;POST&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/refresh&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/refresh&#39;,
         params={&#39;key&#39;: self.key},
         timeout=timeout,
         headers={&#39;User-Agent&#39;: self.ua},
@@ -5382,7 +5523,7 @@ def crawl_refresh_settings(
 
     response = yield Call(tries=5, 
         method=&#39;PATCH&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/refresh&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/refresh&#39;,
         params={&#39;key&#39;: self.key},
         json=body,
         timeout=timeout,
@@ -5695,7 +5836,7 @@ def get_crawl_artifact(
 
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/artifact&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/artifact&#39;,
         params={
             &#39;key&#39;: self.key,
             &#39;type&#39;: artifact_type
@@ -5784,7 +5925,7 @@ def get_crawl_contents(
 
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/contents&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/contents&#39;,
         params=params,
         timeout=timeout,
         headers={&#39;User-Agent&#39;: self.ua},
@@ -5845,7 +5986,7 @@ def get_crawl_status(self, uuid: str) -&gt; Steps[CrawlerStatusResponse]:
 
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/status&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/status&#39;,
         params={&#39;key&#39;: self.key},  # key as query param (already correct)
         timeout=timeout,
         headers={&#39;User-Agent&#39;: self.ua},
@@ -5928,7 +6069,7 @@ def get_crawl_urls(
 
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
-        url=f&#39;{self.host}/crawl/{uuid}/urls&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/urls&#39;,
         params=params,
         timeout=timeout,
         headers={
@@ -6670,6 +6811,8 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
     &#34;&#34;&#34;
     Start a crawler job
 
+    It is sent once: a dropped connection or a 5xx answer is raised, and the crawl may have started all the same.
+
     :param crawler_config: CrawlerConfig
     :return: CrawlerStartResponse with UUID and initial status
 
@@ -6688,57 +6831,28 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
         print(f&#34;Crawler started: {response.uuid}&#34;)
         ```
     &#34;&#34;&#34;
-    # POST /crawl accepts two body formats:
-    #   - application/json: the entire crawler configuration as JSON.
-    #     Used for seed-URL crawls and remote_url_list crawls.
-    #   - multipart/form-data: a &#39;config&#39; JSON part and a &#39;urls&#39; text part
-    #     (one URL per line). Used only when the caller provides an
-    #     in-memory url_list, so we can stream it as a file payload
-    #     instead of inlining it into the JSON body.
-    parts = crawler_config.to_multipart_parts()
-    urls_blob = parts[&#39;urls&#39;]
     query_params = {&#39;key&#39;: self.key}
     timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
     url = f&#39;{self.host}/crawl&#39;
+    body = crawler_config.to_request_body()
 
-    logger.debug(f&#34;Crawler API POST {url}?key=***&#34;)
+    logger.debug(f&#34;Crawler API POST {url}?key=*** with a {&#39;multipart&#39; if &#39;files&#39; in body else &#39;JSON&#39;} body&#34;)
 
-    if urls_blob is not None:
-        config_body = json.dumps(parts[&#39;config&#39;]).encode(&#39;utf-8&#39;)
-        files = {
-            &#39;config&#39;: (&#39;config.json&#39;, config_body, &#39;application/json&#39;),
-            &#39;urls&#39;: (&#39;urls.txt&#39;, urls_blob.encode(&#39;utf-8&#39;), &#39;text/plain&#39;),
-        }
-        logger.debug(
-            f&#34;Crawler API multipart config: {parts[&#39;config&#39;]} ; &#34;
-            f&#34;urls part: {len(urls_blob.splitlines())} URL(s)&#34;
-        )
-        response = yield Call(tries=5, retry_read_timeout=False,
-            method=&#39;POST&#39;,
-            url=url,
-            params=query_params,
-            files=files,
-            timeout=timeout,
-            headers={&#39;User-Agent&#39;: self.ua},
-            verify=self.verify
-        )
-    else:
-        logger.debug(f&#34;Crawler API body: {parts[&#39;config&#39;]}&#34;)
-        response = yield Call(tries=5, retry_read_timeout=False,
-            method=&#39;POST&#39;,
-            url=url,
-            params=query_params,
-            json=parts[&#39;config&#39;],
-            timeout=timeout,
-            headers={&#39;User-Agent&#39;: self.ua},
-            verify=self.verify
-        )
+    response = yield Call(
+        method=&#39;POST&#39;,
+        url=url,
+        params=query_params,
+        timeout=timeout,
+        headers={&#39;User-Agent&#39;: self.ua},
+        verify=self.verify,
+        **body,
+    )
 
     if response.status_code not in (200, 201):
         # Log error details for debugging
         try:
             error_detail = response.json()
-        except (ValueError, Exception):
+        except ValueError:
             error_detail = response.text
         logger.debug(f&#34;Crawler API error ({response.status_code}): {error_detail}&#34;)
         self._handle_crawler_error_response(response)
@@ -6747,6 +6861,7 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
     return CrawlerStartResponse(result)</code></pre>
 </details>
 <div class="desc"><p>Start a crawler job</p>
+<p>It is sent once: a dropped connection or a 5xx answer is raised, and the crawl may have started all the same.</p>
 <p>:param crawler_config: CrawlerConfig
 :return: CrawlerStartResponse with UUID and initial status</p>
 <p>Example
@@ -6846,9 +6961,12 @@ print(f&quot;Crawler started: {response.uuid}&quot;)
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_extension_list" href="#scrapfly.api.ScrapflyApi.cloud_browser_extension_list">cloud_browser_extension_list</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_extension_upload" href="#scrapfly.api.ScrapflyApi.cloud_browser_extension_upload">cloud_browser_extension_upload</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url" href="#scrapfly.api.ScrapflyApi.cloud_browser_extension_upload_from_url">cloud_browser_extension_upload_from_url</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_headers" href="#scrapfly.api.ScrapflyApi.cloud_browser_headers">cloud_browser_headers</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_playback" href="#scrapfly.api.ScrapflyApi.cloud_browser_playback">cloud_browser_playback</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_project_salt" href="#scrapfly.api.ScrapflyApi.cloud_browser_project_salt">cloud_browser_project_salt</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_run_info" href="#scrapfly.api.ScrapflyApi.cloud_browser_run_info">cloud_browser_run_info</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_run_stop" href="#scrapfly.api.ScrapflyApi.cloud_browser_run_stop">cloud_browser_run_stop</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_session" href="#scrapfly.api.ScrapflyApi.cloud_browser_session">cloud_browser_session</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_session_stop" href="#scrapfly.api.ScrapflyApi.cloud_browser_session_stop">cloud_browser_session_stop</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_sessions" href="#scrapfly.api.ScrapflyApi.cloud_browser_sessions">cloud_browser_sessions</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.cloud_browser_unblock" href="#scrapfly.api.ScrapflyApi.cloud_browser_unblock">cloud_browser_unblock</a></code></li>

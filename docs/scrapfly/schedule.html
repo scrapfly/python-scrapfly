@@ -203,6 +203,7 @@ so callers can branch on it without parsing the message string.</p></div>
     host: str
     verify: bool
     ua: str
+    _path_segment: Callable[[str], str]
 
     # ---- Create ---------------------------------------------------------
 
@@ -254,7 +255,7 @@ so callers can branch on it without parsing the message string.</p></div>
     @operation
     def get_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
         &#34;&#34;&#34;Return a schedule by id (works across all kinds).&#34;&#34;&#34;
-        return (yield from self._schedule_steps(&#34;GET&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;)))
+        return (yield from self._schedule_steps(&#34;GET&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id)))
 
     @operation
     def list_schedules(
@@ -291,25 +292,25 @@ so callers can branch on it without parsing the message string.</p></div>
     @operation
     def update_schedule(self, schedule_id: str, request: UpdateScheduleRequest) -&gt; Steps[Schedule]:
         &#34;&#34;&#34;Patch an active schedule. Only fields set in ``request`` change.&#34;&#34;&#34;
-        return (yield from self._schedule_steps(&#34;PATCH&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;), body=request.to_dict()))
+        return (yield from self._schedule_steps(&#34;PATCH&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id), body=request.to_dict()))
 
     @operation
     def cancel_schedule(self, schedule_id: str) -&gt; Steps[None]:
         &#34;&#34;&#34;Cancel a schedule. Cancellation is terminal (returns no body).&#34;&#34;&#34;
-        yield from self._schedule_steps(&#34;DELETE&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;))
+        yield from self._schedule_steps(&#34;DELETE&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id))
 
     @operation
     def pause_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
-        return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;) + &#34;/pause&#34;))
+        return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id) + &#34;/pause&#34;))
 
     @operation
     def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
-        return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;) + &#34;/resume&#34;))
+        return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id) + &#34;/resume&#34;))
 
     @operation
     def execute_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
         &#34;&#34;&#34;Fire a schedule immediately, regardless of next_scheduled_date.&#34;&#34;&#34;
-        return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;) + &#34;/execute&#34;))
+        return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id) + &#34;/execute&#34;))
 
     # ---- Internals ------------------------------------------------------
 
@@ -434,7 +435,7 @@ timeouts behave as in the rest of the client.</p></div>
 <pre><code class="python">@operation
 def cancel_schedule(self, schedule_id: str) -&gt; Steps[None]:
     &#34;&#34;&#34;Cancel a schedule. Cancellation is terminal (returns no body).&#34;&#34;&#34;
-    yield from self._schedule_steps(&#34;DELETE&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;))</code></pre>
+    yield from self._schedule_steps(&#34;DELETE&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id))</code></pre>
 </details>
 <div class="desc"><p>Cancel a schedule. Cancellation is terminal (returns no body).</p></div>
 </dd>
@@ -534,7 +535,7 @@ def create_screenshot_schedule(
 <pre><code class="python">@operation
 def execute_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
     &#34;&#34;&#34;Fire a schedule immediately, regardless of next_scheduled_date.&#34;&#34;&#34;
-    return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;) + &#34;/execute&#34;))</code></pre>
+    return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id) + &#34;/execute&#34;))</code></pre>
 </details>
 <div class="desc"><p>Fire a schedule immediately, regardless of next_scheduled_date.</p></div>
 </dd>
@@ -549,7 +550,7 @@ def execute_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <pre><code class="python">@operation
 def get_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
     &#34;&#34;&#34;Return a schedule by id (works across all kinds).&#34;&#34;&#34;
-    return (yield from self._schedule_steps(&#34;GET&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;)))</code></pre>
+    return (yield from self._schedule_steps(&#34;GET&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id)))</code></pre>
 </details>
 <div class="desc"><p>Return a schedule by id (works across all kinds).</p></div>
 </dd>
@@ -633,7 +634,7 @@ def list_screenshot_schedules(self, *, status: Optional[str] = None) -&gt; Steps
 </summary>
 <pre><code class="python">@operation
 def pause_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
-    return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;) + &#34;/pause&#34;))</code></pre>
+    return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id) + &#34;/pause&#34;))</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -647,7 +648,7 @@ def pause_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 </summary>
 <pre><code class="python">@operation
 def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
-    return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;) + &#34;/resume&#34;))</code></pre>
+    return (yield from self._schedule_steps(&#34;POST&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id) + &#34;/resume&#34;))</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -662,7 +663,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <pre><code class="python">@operation
 def update_schedule(self, schedule_id: str, request: UpdateScheduleRequest) -&gt; Steps[Schedule]:
     &#34;&#34;&#34;Patch an active schedule. Only fields set in ``request`` change.&#34;&#34;&#34;
-    return (yield from self._schedule_steps(&#34;PATCH&#34;, &#34;/schedules/&#34; + quote(schedule_id, safe=&#34;&#34;), body=request.to_dict()))</code></pre>
+    return (yield from self._schedule_steps(&#34;PATCH&#34;, &#34;/schedules/&#34; + self._path_segment(schedule_id), body=request.to_dict()))</code></pre>
 </details>
 <div class="desc"><p>Patch an active schedule. Only fields set in <code>request</code> change.</p></div>
 </dd>
