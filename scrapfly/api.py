@@ -2136,6 +2136,19 @@ class ScrapflyApi(ScheduleClientMixin):
 
         return browser_config.websocket_url(api_key=self.key, host=self.cloud_browser_host)
 
+    def cloud_browser_headers(self, browser_config: Optional[BrowserConfig] = None) -> Dict[str, str]:
+        """
+        Get the headers of the Cloud Browser WebSocket handshake.
+
+        :param browser_config: Optional BrowserConfig - the config given to `cloud_browser`
+        :return: Dict[str, str] - with `basic_auth=True`, the `Authorization: Basic`
+            header carrying this client's api_key; otherwise empty
+        """
+        if browser_config is None:
+            browser_config = BrowserConfig()
+
+        return browser_config.websocket_headers(api_key=self.key)
+
     def cloud_browser_project_salt(self) -> str:
         """Return the deterministic project salt for this client's api_key.
         Matches the X-Browser-Project-Salt response header returned on

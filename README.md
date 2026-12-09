@@ -104,6 +104,24 @@ ws_url = client.cloud_browser(BrowserConfig(network_policy=NetworkPolicy.block('
 
 An allow rule blocks every unmatched host. For example, `NetworkPolicy.allow('web-scraping.dev')` allows that domain and its subdomains.
 
+## Cloud Browser key in an Authorization header
+
+The API key goes in the `api_key` query parameter of the WebSocket URL by default. With `basic_auth=True`, it goes in
+an `Authorization: Basic` header instead, and the URL carries no key:
+
+```python
+from playwright.sync_api import sync_playwright
+from scrapfly import BrowserConfig, ScrapflyClient
+
+client = ScrapflyClient(key='__API_KEY__')
+config = BrowserConfig(basic_auth=True)
+
+with sync_playwright() as p:
+    browser = p.chromium.connect_over_cdp(client.cloud_browser(config), headers=client.cloud_browser_headers(config))
+    page = browser.new_page()
+    page.goto('https://web-scraping.dev/products')
+```
+
 ## Unblocker
 
 `unblocker` turns on the anti-bot bypass. It defeats blocking and antibot solutions such as

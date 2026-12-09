@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import warnings
@@ -78,6 +79,9 @@ class BrowserConfig(BaseApiConfig):
 
     Set `share_cdp=True` to join an existing named session in a new tab.
 
+    Set `basic_auth=True` to send the API key in an `Authorization: Basic` header
+    (`websocket_headers`) instead of the `api_key` query parameter.
+
     Deprecated:
         unblock, unblock_timeout: the Cloud Browser never reads them, so no anti-bot
             bypass runs on the session. Setting either emits a DeprecationWarning.
@@ -125,6 +129,7 @@ class BrowserConfig(BaseApiConfig):
         downloads_stream: Optional[bool] = None,
         share_cdp: Optional[bool] = None,
         network_policy: Optional[NetworkPolicy] = None,
+        basic_auth: Optional[bool] = None,
     ):
         if timeout is not None and timeout > 1800:
             raise ValueError('timeout cannot exceed 1800 seconds (30 minutes)')
@@ -222,6 +227,7 @@ class BrowserConfig(BaseApiConfig):
         # handles instead of inline base64: read them with CloudBrowserDownloads.
         # https://scrapfly.io/docs/cloud-browser-api/file-downloads#large-downloads
         self.downloads_stream = downloads_stream
+        self.basic_auth = basic_auth
 
     @staticmethod
     def project_salt(api_key: str) -> str:
@@ -245,8 +251,21 @@ class BrowserConfig(BaseApiConfig):
 
         return f'{self.project_salt(api_key)}-{self.vnc_password}'
 
+    def websocket_headers(self, api_key: str) -> Dict[str, str]:
+        """Return the headers of the WebSocket handshake: with `basic_auth`, an
+        `Authorization: Basic` header holding base64("<api_key>:"); otherwise none.
+        """
+        if not self.basic_auth:
+            return {}
+
+        credentials = base64.b64encode(f'{api_key}:'.encode('utf-8')).decode('ascii')
+        return {'Authorization': f'Basic {credentials}'}
+
     def websocket_url(self, api_key: str, host: Optional[str] = None) -> str:
-        params = {'api_key': api_key}
+        params = {}
+
+        if not self.basic_auth:
+            params['api_key'] = api_key
 
         if self.proxy_pool is not None:
             params['proxy_pool'] = self.proxy_pool.value if isinstance(self.proxy_pool, ProxyPool) else self.proxy_pool
@@ -397,6 +416,7 @@ class BrowserConfig(BaseApiConfig):
             'rtc_password': self.rtc_password,
             'hitl_allowed_networks': self.hitl_allowed_networks,
             'downloads_stream': self.downloads_stream,
+            'basic_auth': self.basic_auth,
         }
         if self.network_policy:
             config['network_policy'] = self.network_policy.to_dict()
@@ -442,4 +462,5 @@ class BrowserConfig(BaseApiConfig):
             rtc_password=browser_config_dict.get('rtc_password', None),
             hitl_allowed_networks=browser_config_dict.get('hitl_allowed_networks', None),
             downloads_stream=browser_config_dict.get('downloads_stream', None),
+            basic_auth=browser_config_dict.get('basic_auth', None),
         )
