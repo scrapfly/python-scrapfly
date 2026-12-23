@@ -462,8 +462,8 @@ class ScrapeConfig(BaseApiConfig):
             params['extraction_template'] = 'persistent:' + self.extraction_template
 
         if self.extraction_ephemeral_template:
-            self.extraction_ephemeral_template = json.dumps(self.extraction_ephemeral_template)
-            params['extraction_template'] = 'ephemeral:' + urlsafe_b64encode(self.extraction_ephemeral_template.encode('utf-8')).decode('utf-8')
+            template_json = json.dumps(self.extraction_ephemeral_template)
+            params['extraction_template'] = 'ephemeral:' + urlsafe_b64encode(template_json.encode('utf-8')).decode('utf-8')
 
         if self.extraction_prompt:
             params['extraction_prompt'] = self.extraction_prompt

@@ -8,6 +8,8 @@
   `timeout` of an `ExtractionConfig`: they were dropped, and the restored config sent a different request.
 - `ScreenshotConfig.from_dict()` restores `vision_deficiency` as a `VisionDeficiency`: it kept the string, and the
   screenshot raised `AttributeError`.
+- `ScrapeConfig(extraction_ephemeral_template=...)` sends the same template each time the config is used: the first
+  request replaced the template with its JSON text, and the next one encoded that text again.
 
 ## 2.2.0 (2026-12-09)
 
