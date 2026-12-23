@@ -229,16 +229,11 @@ def test_crawler_url_list_multipart_identical_under_both_names(value):
 def test_scrape_from_dict_identical_under_both_keys(value):
     """Same guarantee on the deserialization path: `{'asp': x}` vs `{'unblocker': x}`."""
 
-    # `screenshots` is passed explicitly: `from_dict` defaults it to `[]`, and
-    # `to_api_params` then calls `.items()` on that list under render_js. That
-    # defect is name-independent (it fires with neither name supplied) and so
-    # is out of scope here.
     base = {
         "url": URL,
         "render_js": True,
         "country": "fr",
         "cache": True,
-        "screenshots": {"main": "fullpage"},
     }
 
     by_asp = ScrapeConfig.from_dict({**base, "asp": value})

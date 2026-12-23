@@ -10,6 +10,13 @@
   screenshot raised `AttributeError`.
 - `ScrapeConfig(extraction_ephemeral_template=...)` sends the same template each time the config is used: the first
   request replaced the template with its JSON text, and the next one encoded that text again.
+- `ScrapeConfig.from_dict()` sends each cookie once: `cookies` were added again to the `cookie` header that already held
+  them, one more copy at each export. A dict saved by an earlier version is restored with its cookies once.
+- `ScrapeConfig.to_dict()` returns `cookies` and `headers` as plain dicts, which `json.dumps()` accepts. A name is looked
+  up in them with the case it was given in, where the `CaseInsensitiveDict` of earlier versions took any case.
+- `ScrapeConfig.from_dict()` accepts a dict without `screenshots`: with `render_js` the request raised `AttributeError`.
+- A dict without `retry` retries again after `ScrapeConfig.from_dict()`, set `retry=False` to keep it off: `from_dict()`
+  turned retries off, where the constructor leaves them on.
 
 ## 2.2.0 (2026-12-09)
 
