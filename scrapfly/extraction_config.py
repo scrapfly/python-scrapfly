@@ -219,6 +219,7 @@ class ExtractionConfig(BaseApiConfig):
             'is_document_compressed': self.is_document_compressed,
             'document_compression_format': CompressionFormat(self.document_compression_format).value if self.document_compression_format else None,
             'webhook': self.webhook,
+            'timeout': self.timeout,
             'raise_on_upstream_error': self.raise_on_upstream_error,
         }
     
@@ -239,6 +240,7 @@ class ExtractionConfig(BaseApiConfig):
         document_compression_format = CompressionFormat(document_compression_format) if document_compression_format else None
         
         webhook = extraction_config_dict.get('webhook', None)
+        timeout = extraction_config_dict.get('timeout', None)
         raise_on_upstream_error = extraction_config_dict.get('raise_on_upstream_error', True)
 
         return ExtractionConfig(
@@ -253,6 +255,7 @@ class ExtractionConfig(BaseApiConfig):
             is_document_compressed=is_document_compressed,
             document_compression_format=document_compression_format,
             webhook=webhook,
+            timeout=timeout,
             raise_on_upstream_error=raise_on_upstream_error
         )
 

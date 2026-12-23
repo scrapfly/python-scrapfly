@@ -592,6 +592,7 @@ class ScrapeConfig(BaseApiConfig):
             'headers': CaseInsensitiveDict(self.headers),
             'js': self.js,
             'rendering_wait': self.rendering_wait,
+            'rendering_stage': self.rendering_stage,
             'wait_for_selector': self.wait_for_selector,
             'session_sticky_proxy': self.session_sticky_proxy,
             'screenshots': self.screenshots,
@@ -605,6 +606,8 @@ class ScrapeConfig(BaseApiConfig):
             'auto_scroll': self.auto_scroll,
             'cost_budget': self.cost_budget,
             'browser_brand': self.browser_brand,
+            'geolocation': self.geolocation,
+            'proxified_response': self.proxified_response,
         }
 
     @staticmethod
@@ -647,6 +650,7 @@ class ScrapeConfig(BaseApiConfig):
         headers = scrape_config_dict.get('headers', {})
         js = scrape_config_dict.get('js', None)
         rendering_wait = scrape_config_dict.get('rendering_wait', None)
+        rendering_stage = scrape_config_dict.get('rendering_stage', 'complete')
         wait_for_selector = scrape_config_dict.get('wait_for_selector', None)
         screenshots = scrape_config_dict.get('screenshots', [])
         
@@ -663,6 +667,8 @@ class ScrapeConfig(BaseApiConfig):
         auto_scroll = scrape_config_dict.get('auto_scroll', None)
         cost_budget = scrape_config_dict.get('cost_budget', None)
         browser_brand = scrape_config_dict.get('browser_brand', None)
+        geolocation = scrape_config_dict.get('geolocation', None)
+        proxified_response = scrape_config_dict.get('proxified_response', None)
 
         return ScrapeConfig(
             url=url,
@@ -694,6 +700,7 @@ class ScrapeConfig(BaseApiConfig):
             headers=headers,
             js=js,
             rendering_wait=rendering_wait,
+            rendering_stage=rendering_stage,
             wait_for_selector=wait_for_selector,
             screenshots=screenshots,
             screenshot_flags=screenshot_flags,
@@ -707,5 +714,7 @@ class ScrapeConfig(BaseApiConfig):
             auto_scroll=auto_scroll,
             cost_budget=cost_budget,
             browser_brand=browser_brand,
+            geolocation=geolocation,
+            proxified_response=proxified_response,
             unblocker=unblocker,
         )

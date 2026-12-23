@@ -232,7 +232,10 @@ class ScreenshotConfig(BaseApiConfig):
         cache = screenshot_config_dict.get('cache', None)
         cache_ttl = screenshot_config_dict.get('cache_ttl', None)
         cache_clear = screenshot_config_dict.get('cache_clear', None)
+
         vision_deficiency = screenshot_config_dict.get('vision_deficiency', None)
+        vision_deficiency = VisionDeficiency(vision_deficiency) if vision_deficiency else None
+
         webhook = screenshot_config_dict.get('webhook', None)
         raise_on_upstream_error = screenshot_config_dict.get('raise_on_upstream_error', True)
         proxy_pool = screenshot_config_dict.get('proxy_pool', None)
