@@ -1,10 +1,16 @@
+import gzip
 import json
 import sys
 import warnings
+import zlib
+from contextlib import suppress
 from enum import Enum
 from typing import Optional, Dict, Union
 from base64 import urlsafe_b64encode
 from .api_config import BaseApiConfig
+
+# Input of one step of _is_raw_deflate.
+_INFLATE_CHUNK_BYTES = 64 * 1024
 
 
 def _zstd():
@@ -129,7 +135,6 @@ class ExtractionConfig(BaseApiConfig):
                     self.body = self.body.encode('utf-8')
 
                 if compression_foramt == CompressionFormat.GZIP:
-                    import gzip
                     self.body = gzip.compress(self.body)
 
                 elif compression_foramt == CompressionFormat.ZSTD:
@@ -143,7 +148,6 @@ class ExtractionConfig(BaseApiConfig):
                     self.body = zstd.compress(self.body)
                 
                 elif compression_foramt == CompressionFormat.DEFLATE:
-                    import zlib
                     compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS) # raw deflate compression
                     self.body = compressor.compress(self.body) + compressor.flush()
 
@@ -188,27 +192,19 @@ class ExtractionConfig(BaseApiConfig):
         Export the ExtractionConfig instance to a plain dictionary.
         """
 
-        if self.is_document_compressed is True:
-                compression_foramt = CompressionFormat(self.document_compression_format) if self.document_compression_format else None
+        body = self.body
+        is_document_compressed = self.is_document_compressed
 
-                if compression_foramt == CompressionFormat.GZIP:
-                    import gzip
-                    self.body = gzip.decompress(self.body)
-                    
-                elif compression_foramt == CompressionFormat.ZSTD:
-                    self.body = _zstd().decompress(self.body)
+        if self.document_compression_format and isinstance(body, bytes):
+            document = _decompress(body, CompressionFormat(self.document_compression_format))
 
-                elif compression_foramt == CompressionFormat.DEFLATE:
-                    import zlib
-                    decompressor = zlib.decompressobj(wbits=-zlib.MAX_WBITS)
-                    self.body = decompressor.decompress(self.body) + decompressor.flush()
-
-                if isinstance(self.body, bytes):
-                    self.body = self.body.decode('utf-8')
-                    self.is_document_compressed = False
+            # A document that is not text stays compressed.
+            with suppress(UnicodeDecodeError):
+                body = document.decode('utf-8')
+                is_document_compressed = False
 
         return {
-            'body': self.body,
+            'body': body,
             'content_type': self.content_type,
             'url': self.url,
             'charset': self.charset,
@@ -216,7 +212,7 @@ class ExtractionConfig(BaseApiConfig):
             'extraction_ephemeral_template': self.extraction_ephemeral_template,
             'extraction_prompt': self.extraction_prompt,
             'extraction_model': self.extraction_model,
-            'is_document_compressed': self.is_document_compressed,
+            'is_document_compressed': is_document_compressed,
             'document_compression_format': CompressionFormat(self.document_compression_format).value if self.document_compression_format else None,
             'webhook': self.webhook,
             'timeout': self.timeout,
@@ -238,12 +234,18 @@ class ExtractionConfig(BaseApiConfig):
 
         document_compression_format = extraction_config_dict.get('document_compression_format', None)
         document_compression_format = CompressionFormat(document_compression_format) if document_compression_format else None
-        
+
+        # An exported body that is already compressed, which the constructor takes for a document.
+        is_exported_deflate = False
+
+        if document_compression_format == CompressionFormat.DEFLATE and is_document_compressed is False and isinstance(body, bytes):
+            is_exported_deflate = _is_raw_deflate(body)
+
         webhook = extraction_config_dict.get('webhook', None)
         timeout = extraction_config_dict.get('timeout', None)
         raise_on_upstream_error = extraction_config_dict.get('raise_on_upstream_error', True)
 
-        return ExtractionConfig(
+        config = ExtractionConfig(
             body=body,
             content_type=content_type,
             url=url,
@@ -253,11 +255,46 @@ class ExtractionConfig(BaseApiConfig):
             extraction_prompt=extraction_prompt,
             extraction_model=extraction_model,
             is_document_compressed=is_document_compressed,
-            document_compression_format=document_compression_format,
+            document_compression_format=None if is_exported_deflate else document_compression_format,
             webhook=webhook,
             timeout=timeout,
             raise_on_upstream_error=raise_on_upstream_error
         )
+
+        if is_exported_deflate:
+            config.document_compression_format = document_compression_format
+
+        return config
+
+
+def _decompress(body: bytes, compression_format: CompressionFormat) -> bytes:
+    """The document of a compressed body, a deflate one with or without its zlib header."""
+    if compression_format == CompressionFormat.GZIP:
+        return gzip.decompress(body)
+
+    if compression_format == CompressionFormat.ZSTD:
+        return _zstd().decompress(body)
+
+    try:
+        return zlib.decompress(body)
+    except zlib.error:
+        return zlib.decompress(body, wbits=-zlib.MAX_WBITS)
+
+
+def _is_raw_deflate(body: bytes) -> bool:
+    """Whether the body is one whole deflate stream without a zlib header, read a chunk at a time."""
+    decompressor = zlib.decompressobj(wbits=-zlib.MAX_WBITS)
+
+    try:
+        for at in range(0, len(body), _INFLATE_CHUNK_BYTES):
+            if decompressor.eof:
+                return False
+
+            decompressor.decompress(body[at:at + _INFLATE_CHUNK_BYTES])
+    except zlib.error:
+        return False
+
+    return decompressor.eof and not decompressor.unused_data
 
 
 def detect_compression_format(data) -> Optional[CompressionFormat]:

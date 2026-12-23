@@ -49,3 +49,10 @@ PARTIAL = {
     None, 'timeout': None, 'js_scenario': None, 'extract': None, 'lang': None, 'os': None, 'auto_scroll': None,
     'cost_budget': None, 'browser_brand': None
 }
+
+DEFLATE = {
+    'body': b'\xb3\xc90\xb6K\xb4\xd1\x07\x92\x00', 'content_type': 'text/html', 'url': None, 'charset': None,
+    'extraction_template': None, 'extraction_ephemeral_template': None, 'extraction_prompt': 'title',
+    'extraction_model': None, 'is_document_compressed': False, 'document_compression_format': 'deflate', 'webhook':
+    None, 'raise_on_upstream_error': True
+}

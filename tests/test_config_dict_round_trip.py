@@ -1,14 +1,54 @@
 """A config restored with `from_dict(config.to_dict())` sends the same request."""
+import contextlib
+import gzip
 import json
+import random
+import zlib
 
 import pytest
 
-from scrapfly import ExtractionConfig, ScrapeConfig, ScreenshotConfig
+from scrapfly import ExtractionConfig, ScrapeConfig, ScrapflyClient, ScreenshotConfig
+from scrapfly.extraction_config import CompressionFormat, _zstd
 from scrapfly.screenshot_config import VisionDeficiency
 from tests import configs_2_2_1
 
 KEY = '__API_KEY__'
 URL = 'https://web-scraping.dev/products'
+DOCUMENT = '<h3>\u00e9</h3>'
+BINARY = b'%PDF-1.7 \xff\xfe\x00'
+# 'A' in a raw deflate stream that starts as a zlib header does.
+STORED_DEFLATE = b'\x78\x01\x00\xfe\xffA\x03\x00'
+
+
+def _has_zstd():
+    try:
+        _zstd()
+    except ImportError:
+        return False
+
+    return True
+
+
+def _extraction_config(body, compression_format):
+    return ExtractionConfig(body=body, content_type='text/html', extraction_prompt='title', document_compression_format=compression_format)
+
+
+def _sent_document(config):
+    """The document and content-encoding an extraction request sends, the document as its receiver decodes it."""
+    request = ScrapflyClient(key=KEY)._extraction_request(config)
+    body, encoding = request['data'], request['headers']['content-encoding']
+
+    if encoding == 'gzip':
+        body = gzip.decompress(body)
+    elif encoding == 'zstd':
+        body = _zstd().decompress(body)
+    elif encoding == 'deflate':
+        with contextlib.suppress(zlib.error):
+            return zlib.decompress(body), encoding
+
+        body = zlib.decompress(body, -zlib.MAX_WBITS)
+
+    return body, encoding
 
 
 @pytest.mark.parametrize('config', [
@@ -70,6 +110,7 @@ def test_cookie_header(cookie, cookies, sent):
 
 @pytest.mark.parametrize('config', [
     pytest.param(ScrapeConfig(url=URL, headers={'X-Test': '1'}, cookies={'a': 'b'}), id='scrape'),
+    pytest.param(_extraction_config(DOCUMENT, CompressionFormat.DEFLATE), id='extraction'),
 ])
 def test_json(config):
     """An exported dict goes through JSON."""
@@ -94,3 +135,59 @@ def test_screenshots():
 
     assert config.to_api_params(KEY)['screenshots[main]'] == 'fullpage'
     assert ScrapeConfig.from_dict({'url': URL}).screenshots is None
+
+
+@pytest.mark.parametrize('body, compression_format, is_text', [
+    pytest.param(DOCUMENT, None, True, id='text'),
+    pytest.param(BINARY, None, False, id='binary'),
+    pytest.param(DOCUMENT, CompressionFormat.GZIP, True, id='text_gzip'),
+    pytest.param(DOCUMENT, CompressionFormat.ZSTD, True, id='text_zstd', marks=pytest.mark.skipif(not _has_zstd(), reason='no zstd module')),
+    pytest.param(DOCUMENT, CompressionFormat.DEFLATE, True, id='text_deflate'),
+    pytest.param(BINARY, CompressionFormat.GZIP, False, id='binary_gzip'),
+    pytest.param(BINARY, CompressionFormat.DEFLATE, False, id='binary_deflate'),
+    pytest.param(gzip.compress(DOCUMENT.encode()), None, True, id='compressed_gzip'),
+    pytest.param(gzip.compress(BINARY), None, False, id='compressed_binary_gzip'),
+    pytest.param(zlib.compress(DOCUMENT.encode()), CompressionFormat.DEFLATE, True, id='compressed_zlib'),
+    pytest.param(STORED_DEFLATE, CompressionFormat.DEFLATE, True, id='compressed_raw_deflate'),
+])
+def test_extraction_document(body, compression_format, is_text):
+    """An export holds the text of the document and leaves the config as it is, and the restored config sends the same document."""
+    config = _extraction_config(body, compression_format)
+    state = (config.body, config.is_document_compressed, config.document_compression_format)
+    sent, encoding = _sent_document(config)
+
+    exported = config.to_dict()
+
+    assert (config.body, config.is_document_compressed, config.document_compression_format) == state
+    assert exported['body'] == (sent.decode() if is_text and encoding else config.body)
+    assert exported['is_document_compressed'] is (False if is_text and encoding else config.is_document_compressed)
+    assert _sent_document(ExtractionConfig.from_dict(exported)) == (sent, encoding)
+
+
+def test_saved_deflate():
+    """A deflate document saved by 2.2.1 is sent as it was saved."""
+    config = ExtractionConfig.from_dict(configs_2_2_1.DEFLATE)
+
+    assert config.body == configs_2_2_1.DEFLATE['body']
+    assert _sent_document(config) == (b'<h3>a</h3>', 'deflate')
+
+
+@pytest.mark.parametrize('body, is_document_compressed', [
+    pytest.param(BINARY, False, id='not_deflate'),
+    pytest.param(b'\x03', False, id='truncated'),
+    pytest.param(b'\x03\x00tail', False, id='longer'),
+    pytest.param(b'\x03\x00' + b'\0' * 100_000, False, id='longer_than_a_step'),
+    pytest.param(b'\x03\x00', None, id='no_flag'),
+])
+def test_deflate_document(body, is_document_compressed):
+    """A document that is not an exported deflate stream is compressed."""
+    options = {'body': body, 'content_type': 'text/html', 'document_compression_format': 'deflate', 'is_document_compressed': is_document_compressed}
+
+    assert _sent_document(ExtractionConfig.from_dict(options)) == (body, 'deflate')
+
+
+def test_large_deflate():
+    """A saved deflate document larger than one step of the check is sent as it was saved."""
+    config = _extraction_config(random.Random(1).randbytes(200_000), CompressionFormat.DEFLATE)
+
+    assert ExtractionConfig.from_dict(config.to_dict()).body == config.body

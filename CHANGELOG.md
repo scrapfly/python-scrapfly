@@ -17,6 +17,12 @@
 - `ScrapeConfig.from_dict()` accepts a dict without `screenshots`: with `render_js` the request raised `AttributeError`.
 - A dict without `retry` retries again after `ScrapeConfig.from_dict()`, set `retry=False` to keep it off: `from_dict()`
   turned retries off, where the constructor leaves them on.
+- `ExtractionConfig.to_dict()` no longer changes the config: it replaced a compressed `body` with its text, which the next
+  request sent as compressed.
+- `ExtractionConfig` with `document_compression_format` keeps its document through `to_dict()` and `from_dict()`: a deflate
+  one was compressed twice, or raised `zlib.error` with a zlib header. The dict holds the text of the document in every
+  format, also of one the SDK compressed, and the compressed bytes when the document is not UTF-8 text. A text given
+  with a zlib header is restored without it.
 
 ## 2.2.0 (2026-12-09)
 
