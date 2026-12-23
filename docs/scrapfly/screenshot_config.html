@@ -353,7 +353,10 @@ el.replaceWith(d);
         cache = screenshot_config_dict.get(&#39;cache&#39;, None)
         cache_ttl = screenshot_config_dict.get(&#39;cache_ttl&#39;, None)
         cache_clear = screenshot_config_dict.get(&#39;cache_clear&#39;, None)
+
         vision_deficiency = screenshot_config_dict.get(&#39;vision_deficiency&#39;, None)
+        vision_deficiency = VisionDeficiency(vision_deficiency) if vision_deficiency else None
+
         webhook = screenshot_config_dict.get(&#39;webhook&#39;, None)
         raise_on_upstream_error = screenshot_config_dict.get(&#39;raise_on_upstream_error&#39;, True)
         proxy_pool = screenshot_config_dict.get(&#39;proxy_pool&#39;, None)
@@ -488,7 +491,10 @@ def from_dict(screenshot_config_dict: Dict) -&gt; &#39;ScreenshotConfig&#39;:
     cache = screenshot_config_dict.get(&#39;cache&#39;, None)
     cache_ttl = screenshot_config_dict.get(&#39;cache_ttl&#39;, None)
     cache_clear = screenshot_config_dict.get(&#39;cache_clear&#39;, None)
+
     vision_deficiency = screenshot_config_dict.get(&#39;vision_deficiency&#39;, None)
+    vision_deficiency = VisionDeficiency(vision_deficiency) if vision_deficiency else None
+
     webhook = screenshot_config_dict.get(&#39;webhook&#39;, None)
     raise_on_upstream_error = screenshot_config_dict.get(&#39;raise_on_upstream_error&#39;, True)
     proxy_pool = screenshot_config_dict.get(&#39;proxy_pool&#39;, None)

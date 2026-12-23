@@ -440,7 +440,7 @@ el.replaceWith(d);
             if self.rendering_stage:
                 params[&#39;rendering_stage&#39;] = self.rendering_stage
 
-            if self.screenshots is not None:
+            if self.screenshots:
                 for name, element in self.screenshots.items():
                     params[&#39;screenshots[%s]&#39; % name] = element
 
@@ -515,8 +515,8 @@ el.replaceWith(d);
             params[&#39;extraction_template&#39;] = &#39;persistent:&#39; + self.extraction_template
 
         if self.extraction_ephemeral_template:
-            self.extraction_ephemeral_template = json.dumps(self.extraction_ephemeral_template)
-            params[&#39;extraction_template&#39;] = &#39;ephemeral:&#39; + urlsafe_b64encode(self.extraction_ephemeral_template.encode(&#39;utf-8&#39;)).decode(&#39;utf-8&#39;)
+            template_json = json.dumps(self.extraction_ephemeral_template)
+            params[&#39;extraction_template&#39;] = &#39;ephemeral:&#39; + urlsafe_b64encode(template_json.encode(&#39;utf-8&#39;)).decode(&#39;utf-8&#39;)
 
         if self.extraction_prompt:
             params[&#39;extraction_prompt&#39;] = self.extraction_prompt
@@ -639,12 +639,13 @@ el.replaceWith(d);
             &#39;extraction_prompt&#39;: self.extraction_prompt,
             &#39;extraction_model&#39;: self.extraction_model,
             &#39;correlation_id&#39;: self.correlation_id,
-            &#39;cookies&#39;: CaseInsensitiveDict(self.cookies),
+            &#39;cookies&#39;: dict(self.cookies),
             &#39;body&#39;: self.body,
             &#39;data&#39;: None if self.body else self.data,
-            &#39;headers&#39;: CaseInsensitiveDict(self.headers),
+            &#39;headers&#39;: dict(self.headers),
             &#39;js&#39;: self.js,
             &#39;rendering_wait&#39;: self.rendering_wait,
+            &#39;rendering_stage&#39;: self.rendering_stage,
             &#39;wait_for_selector&#39;: self.wait_for_selector,
             &#39;session_sticky_proxy&#39;: self.session_sticky_proxy,
             &#39;screenshots&#39;: self.screenshots,
@@ -658,13 +659,37 @@ el.replaceWith(d);
             &#39;auto_scroll&#39;: self.auto_scroll,
             &#39;cost_budget&#39;: self.cost_budget,
             &#39;browser_brand&#39;: self.browser_brand,
+            &#39;geolocation&#39;: self.geolocation,
+            &#39;proxified_response&#39;: self.proxified_response,
         }
+
+    @staticmethod
+    def _unmerged_headers(headers: Optional[Dict], cookies: Optional[Dict]) -&gt; CaseInsensitiveDict:
+        &#34;&#34;&#34;The exported headers without the cookies the constructor merges into them.&#34;&#34;&#34;
+        headers = CaseInsensitiveDict(headers or {})
+
+        if not cookies or &#39;cookie&#39; not in headers:
+            return headers
+
+        merged = sorted(pair.strip() for pair in &#39;;&#39;.join(name + &#39;=&#39; + value for name, value in cookies.items()).split(&#39;;&#39;))
+        pairs = headers[&#39;cookie&#39;].split(&#39;;&#39;)
+
+        # Exported more than once, the header ends with as many copies, in any order of the cookies.
+        while sorted(pair.strip() for pair in pairs[-len(merged):]) == merged:
+            del pairs[-len(merged):]
+
+        if &#39;&#39;.join(pairs).strip():
+            headers[&#39;cookie&#39;] = &#39;;&#39;.join(pairs)
+        else:
+            del headers[&#39;cookie&#39;]
+
+        return headers
 
     @staticmethod
     def from_dict(scrape_config_dict: Dict) -&gt; &#39;ScrapeConfig&#39;:
         &#34;&#34;&#34;Create a ScrapeConfig instance from a dictionary.&#34;&#34;&#34;
         url = scrape_config_dict.get(&#39;url&#39;, None)
-        retry = scrape_config_dict.get(&#39;retry&#39;, False)
+        retry = scrape_config_dict.get(&#39;retry&#39;, True)
         method = scrape_config_dict.get(&#39;method&#39;, &#39;GET&#39;)
         country = scrape_config_dict.get(&#39;country&#39;, None)
         render_js = scrape_config_dict.get(&#39;render_js&#39;, False)
@@ -697,11 +722,12 @@ el.replaceWith(d);
         cookies = scrape_config_dict.get(&#39;cookies&#39;, {})
         body = scrape_config_dict.get(&#39;body&#39;, None)
         data = scrape_config_dict.get(&#39;data&#39;, None)
-        headers = scrape_config_dict.get(&#39;headers&#39;, {})
+        headers = ScrapeConfig._unmerged_headers(scrape_config_dict.get(&#39;headers&#39;, {}), cookies)
         js = scrape_config_dict.get(&#39;js&#39;, None)
         rendering_wait = scrape_config_dict.get(&#39;rendering_wait&#39;, None)
+        rendering_stage = scrape_config_dict.get(&#39;rendering_stage&#39;, &#39;complete&#39;)
         wait_for_selector = scrape_config_dict.get(&#39;wait_for_selector&#39;, None)
-        screenshots = scrape_config_dict.get(&#39;screenshots&#39;, [])
+        screenshots = scrape_config_dict.get(&#39;screenshots&#39;, None)
         
         screenshot_flags = scrape_config_dict.get(&#39;screenshot_flags&#39;, [])
         screenshot_flags = [ScreenshotFlag(flag) for flag in screenshot_flags] if screenshot_flags else None
@@ -716,6 +742,8 @@ el.replaceWith(d);
         auto_scroll = scrape_config_dict.get(&#39;auto_scroll&#39;, None)
         cost_budget = scrape_config_dict.get(&#39;cost_budget&#39;, None)
         browser_brand = scrape_config_dict.get(&#39;browser_brand&#39;, None)
+        geolocation = scrape_config_dict.get(&#39;geolocation&#39;, None)
+        proxified_response = scrape_config_dict.get(&#39;proxified_response&#39;, None)
 
         return ScrapeConfig(
             url=url,
@@ -747,6 +775,7 @@ el.replaceWith(d);
             headers=headers,
             js=js,
             rendering_wait=rendering_wait,
+            rendering_stage=rendering_stage,
             wait_for_selector=wait_for_selector,
             screenshots=screenshots,
             screenshot_flags=screenshot_flags,
@@ -760,6 +789,8 @@ el.replaceWith(d);
             auto_scroll=auto_scroll,
             cost_budget=cost_budget,
             browser_brand=browser_brand,
+            geolocation=geolocation,
+            proxified_response=proxified_response,
             unblocker=unblocker,
         )</code></pre>
 </details>
@@ -993,7 +1024,7 @@ el.replaceWith(d);
 def from_dict(scrape_config_dict: Dict) -&gt; &#39;ScrapeConfig&#39;:
     &#34;&#34;&#34;Create a ScrapeConfig instance from a dictionary.&#34;&#34;&#34;
     url = scrape_config_dict.get(&#39;url&#39;, None)
-    retry = scrape_config_dict.get(&#39;retry&#39;, False)
+    retry = scrape_config_dict.get(&#39;retry&#39;, True)
     method = scrape_config_dict.get(&#39;method&#39;, &#39;GET&#39;)
     country = scrape_config_dict.get(&#39;country&#39;, None)
     render_js = scrape_config_dict.get(&#39;render_js&#39;, False)
@@ -1026,11 +1057,12 @@ def from_dict(scrape_config_dict: Dict) -&gt; &#39;ScrapeConfig&#39;:
     cookies = scrape_config_dict.get(&#39;cookies&#39;, {})
     body = scrape_config_dict.get(&#39;body&#39;, None)
     data = scrape_config_dict.get(&#39;data&#39;, None)
-    headers = scrape_config_dict.get(&#39;headers&#39;, {})
+    headers = ScrapeConfig._unmerged_headers(scrape_config_dict.get(&#39;headers&#39;, {}), cookies)
     js = scrape_config_dict.get(&#39;js&#39;, None)
     rendering_wait = scrape_config_dict.get(&#39;rendering_wait&#39;, None)
+    rendering_stage = scrape_config_dict.get(&#39;rendering_stage&#39;, &#39;complete&#39;)
     wait_for_selector = scrape_config_dict.get(&#39;wait_for_selector&#39;, None)
-    screenshots = scrape_config_dict.get(&#39;screenshots&#39;, [])
+    screenshots = scrape_config_dict.get(&#39;screenshots&#39;, None)
     
     screenshot_flags = scrape_config_dict.get(&#39;screenshot_flags&#39;, [])
     screenshot_flags = [ScreenshotFlag(flag) for flag in screenshot_flags] if screenshot_flags else None
@@ -1045,6 +1077,8 @@ def from_dict(scrape_config_dict: Dict) -&gt; &#39;ScrapeConfig&#39;:
     auto_scroll = scrape_config_dict.get(&#39;auto_scroll&#39;, None)
     cost_budget = scrape_config_dict.get(&#39;cost_budget&#39;, None)
     browser_brand = scrape_config_dict.get(&#39;browser_brand&#39;, None)
+    geolocation = scrape_config_dict.get(&#39;geolocation&#39;, None)
+    proxified_response = scrape_config_dict.get(&#39;proxified_response&#39;, None)
 
     return ScrapeConfig(
         url=url,
@@ -1076,6 +1110,7 @@ def from_dict(scrape_config_dict: Dict) -&gt; &#39;ScrapeConfig&#39;:
         headers=headers,
         js=js,
         rendering_wait=rendering_wait,
+        rendering_stage=rendering_stage,
         wait_for_selector=wait_for_selector,
         screenshots=screenshots,
         screenshot_flags=screenshot_flags,
@@ -1089,6 +1124,8 @@ def from_dict(scrape_config_dict: Dict) -&gt; &#39;ScrapeConfig&#39;:
         auto_scroll=auto_scroll,
         cost_budget=cost_budget,
         browser_brand=browser_brand,
+        geolocation=geolocation,
+        proxified_response=proxified_response,
         unblocker=unblocker,
     )</code></pre>
 </details>
@@ -1239,7 +1276,7 @@ construction still works.</p></div>
         if self.rendering_stage:
             params[&#39;rendering_stage&#39;] = self.rendering_stage
 
-        if self.screenshots is not None:
+        if self.screenshots:
             for name, element in self.screenshots.items():
                 params[&#39;screenshots[%s]&#39; % name] = element
 
@@ -1314,8 +1351,8 @@ construction still works.</p></div>
         params[&#39;extraction_template&#39;] = &#39;persistent:&#39; + self.extraction_template
 
     if self.extraction_ephemeral_template:
-        self.extraction_ephemeral_template = json.dumps(self.extraction_ephemeral_template)
-        params[&#39;extraction_template&#39;] = &#39;ephemeral:&#39; + urlsafe_b64encode(self.extraction_ephemeral_template.encode(&#39;utf-8&#39;)).decode(&#39;utf-8&#39;)
+        template_json = json.dumps(self.extraction_ephemeral_template)
+        params[&#39;extraction_template&#39;] = &#39;ephemeral:&#39; + urlsafe_b64encode(template_json.encode(&#39;utf-8&#39;)).decode(&#39;utf-8&#39;)
 
     if self.extraction_prompt:
         params[&#39;extraction_prompt&#39;] = self.extraction_prompt
@@ -1396,12 +1433,13 @@ construction still works.</p></div>
         &#39;extraction_prompt&#39;: self.extraction_prompt,
         &#39;extraction_model&#39;: self.extraction_model,
         &#39;correlation_id&#39;: self.correlation_id,
-        &#39;cookies&#39;: CaseInsensitiveDict(self.cookies),
+        &#39;cookies&#39;: dict(self.cookies),
         &#39;body&#39;: self.body,
         &#39;data&#39;: None if self.body else self.data,
-        &#39;headers&#39;: CaseInsensitiveDict(self.headers),
+        &#39;headers&#39;: dict(self.headers),
         &#39;js&#39;: self.js,
         &#39;rendering_wait&#39;: self.rendering_wait,
+        &#39;rendering_stage&#39;: self.rendering_stage,
         &#39;wait_for_selector&#39;: self.wait_for_selector,
         &#39;session_sticky_proxy&#39;: self.session_sticky_proxy,
         &#39;screenshots&#39;: self.screenshots,
@@ -1415,6 +1453,8 @@ construction still works.</p></div>
         &#39;auto_scroll&#39;: self.auto_scroll,
         &#39;cost_budget&#39;: self.cost_budget,
         &#39;browser_brand&#39;: self.browser_brand,
+        &#39;geolocation&#39;: self.geolocation,
+        &#39;proxified_response&#39;: self.proxified_response,
     }</code></pre>
 </details>
 <div class="desc"><p>Export the ScrapeConfig instance to a plain dictionary.

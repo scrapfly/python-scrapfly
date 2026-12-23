@@ -261,7 +261,6 @@ The name of the compression type ("gzip", "zstd", "deflate", "unknown").</p></di
                     self.body = self.body.encode(&#39;utf-8&#39;)
 
                 if compression_foramt == CompressionFormat.GZIP:
-                    import gzip
                     self.body = gzip.compress(self.body)
 
                 elif compression_foramt == CompressionFormat.ZSTD:
@@ -275,7 +274,6 @@ The name of the compression type ("gzip", "zstd", "deflate", "unknown").</p></di
                     self.body = zstd.compress(self.body)
                 
                 elif compression_foramt == CompressionFormat.DEFLATE:
-                    import zlib
                     compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS) # raw deflate compression
                     self.body = compressor.compress(self.body) + compressor.flush()
 
@@ -320,27 +318,19 @@ The name of the compression type ("gzip", "zstd", "deflate", "unknown").</p></di
         Export the ExtractionConfig instance to a plain dictionary.
         &#34;&#34;&#34;
 
-        if self.is_document_compressed is True:
-                compression_foramt = CompressionFormat(self.document_compression_format) if self.document_compression_format else None
+        body = self.body
+        is_document_compressed = self.is_document_compressed
 
-                if compression_foramt == CompressionFormat.GZIP:
-                    import gzip
-                    self.body = gzip.decompress(self.body)
-                    
-                elif compression_foramt == CompressionFormat.ZSTD:
-                    self.body = _zstd().decompress(self.body)
+        if self.document_compression_format and isinstance(body, bytes):
+            document = _decompress(body, CompressionFormat(self.document_compression_format))
 
-                elif compression_foramt == CompressionFormat.DEFLATE:
-                    import zlib
-                    decompressor = zlib.decompressobj(wbits=-zlib.MAX_WBITS)
-                    self.body = decompressor.decompress(self.body) + decompressor.flush()
-
-                if isinstance(self.body, bytes):
-                    self.body = self.body.decode(&#39;utf-8&#39;)
-                    self.is_document_compressed = False
+            # A document that is not text stays compressed.
+            with suppress(UnicodeDecodeError):
+                body = document.decode(&#39;utf-8&#39;)
+                is_document_compressed = False
 
         return {
-            &#39;body&#39;: self.body,
+            &#39;body&#39;: body,
             &#39;content_type&#39;: self.content_type,
             &#39;url&#39;: self.url,
             &#39;charset&#39;: self.charset,
@@ -348,9 +338,10 @@ The name of the compression type ("gzip", "zstd", "deflate", "unknown").</p></di
             &#39;extraction_ephemeral_template&#39;: self.extraction_ephemeral_template,
             &#39;extraction_prompt&#39;: self.extraction_prompt,
             &#39;extraction_model&#39;: self.extraction_model,
-            &#39;is_document_compressed&#39;: self.is_document_compressed,
+            &#39;is_document_compressed&#39;: is_document_compressed,
             &#39;document_compression_format&#39;: CompressionFormat(self.document_compression_format).value if self.document_compression_format else None,
             &#39;webhook&#39;: self.webhook,
+            &#39;timeout&#39;: self.timeout,
             &#39;raise_on_upstream_error&#39;: self.raise_on_upstream_error,
         }
     
@@ -369,11 +360,18 @@ The name of the compression type ("gzip", "zstd", "deflate", "unknown").</p></di
 
         document_compression_format = extraction_config_dict.get(&#39;document_compression_format&#39;, None)
         document_compression_format = CompressionFormat(document_compression_format) if document_compression_format else None
-        
+
+        # An exported body that is already compressed, which the constructor takes for a document.
+        is_exported_deflate = False
+
+        if document_compression_format == CompressionFormat.DEFLATE and is_document_compressed is False and isinstance(body, bytes):
+            is_exported_deflate = _is_raw_deflate(body)
+
         webhook = extraction_config_dict.get(&#39;webhook&#39;, None)
+        timeout = extraction_config_dict.get(&#39;timeout&#39;, None)
         raise_on_upstream_error = extraction_config_dict.get(&#39;raise_on_upstream_error&#39;, True)
 
-        return ExtractionConfig(
+        config = ExtractionConfig(
             body=body,
             content_type=content_type,
             url=url,
@@ -383,10 +381,16 @@ The name of the compression type ("gzip", "zstd", "deflate", "unknown").</p></di
             extraction_prompt=extraction_prompt,
             extraction_model=extraction_model,
             is_document_compressed=is_document_compressed,
-            document_compression_format=document_compression_format,
+            document_compression_format=None if is_exported_deflate else document_compression_format,
             webhook=webhook,
+            timeout=timeout,
             raise_on_upstream_error=raise_on_upstream_error
-        )</code></pre>
+        )
+
+        if is_exported_deflate:
+            config.document_compression_format = document_compression_format
+
+        return config</code></pre>
 </details>
 <div class="desc"></div>
 <h3>Ancestors</h3>
@@ -481,11 +485,18 @@ def from_dict(extraction_config_dict: Dict) -&gt; &#39;ExtractionConfig&#39;:
 
     document_compression_format = extraction_config_dict.get(&#39;document_compression_format&#39;, None)
     document_compression_format = CompressionFormat(document_compression_format) if document_compression_format else None
-    
+
+    # An exported body that is already compressed, which the constructor takes for a document.
+    is_exported_deflate = False
+
+    if document_compression_format == CompressionFormat.DEFLATE and is_document_compressed is False and isinstance(body, bytes):
+        is_exported_deflate = _is_raw_deflate(body)
+
     webhook = extraction_config_dict.get(&#39;webhook&#39;, None)
+    timeout = extraction_config_dict.get(&#39;timeout&#39;, None)
     raise_on_upstream_error = extraction_config_dict.get(&#39;raise_on_upstream_error&#39;, True)
 
-    return ExtractionConfig(
+    config = ExtractionConfig(
         body=body,
         content_type=content_type,
         url=url,
@@ -495,10 +506,16 @@ def from_dict(extraction_config_dict: Dict) -&gt; &#39;ExtractionConfig&#39;:
         extraction_prompt=extraction_prompt,
         extraction_model=extraction_model,
         is_document_compressed=is_document_compressed,
-        document_compression_format=document_compression_format,
+        document_compression_format=None if is_exported_deflate else document_compression_format,
         webhook=webhook,
+        timeout=timeout,
         raise_on_upstream_error=raise_on_upstream_error
-    )</code></pre>
+    )
+
+    if is_exported_deflate:
+        config.document_compression_format = document_compression_format
+
+    return config</code></pre>
 </details>
 <div class="desc"><p>Create an ExtractionConfig instance from a dictionary.</p></div>
 </dd>
@@ -564,27 +581,19 @@ def from_dict(extraction_config_dict: Dict) -&gt; &#39;ExtractionConfig&#39;:
     Export the ExtractionConfig instance to a plain dictionary.
     &#34;&#34;&#34;
 
-    if self.is_document_compressed is True:
-            compression_foramt = CompressionFormat(self.document_compression_format) if self.document_compression_format else None
+    body = self.body
+    is_document_compressed = self.is_document_compressed
 
-            if compression_foramt == CompressionFormat.GZIP:
-                import gzip
-                self.body = gzip.decompress(self.body)
-                
-            elif compression_foramt == CompressionFormat.ZSTD:
-                self.body = _zstd().decompress(self.body)
+    if self.document_compression_format and isinstance(body, bytes):
+        document = _decompress(body, CompressionFormat(self.document_compression_format))
 
-            elif compression_foramt == CompressionFormat.DEFLATE:
-                import zlib
-                decompressor = zlib.decompressobj(wbits=-zlib.MAX_WBITS)
-                self.body = decompressor.decompress(self.body) + decompressor.flush()
-
-            if isinstance(self.body, bytes):
-                self.body = self.body.decode(&#39;utf-8&#39;)
-                self.is_document_compressed = False
+        # A document that is not text stays compressed.
+        with suppress(UnicodeDecodeError):
+            body = document.decode(&#39;utf-8&#39;)
+            is_document_compressed = False
 
     return {
-        &#39;body&#39;: self.body,
+        &#39;body&#39;: body,
         &#39;content_type&#39;: self.content_type,
         &#39;url&#39;: self.url,
         &#39;charset&#39;: self.charset,
@@ -592,9 +601,10 @@ def from_dict(extraction_config_dict: Dict) -&gt; &#39;ExtractionConfig&#39;:
         &#39;extraction_ephemeral_template&#39;: self.extraction_ephemeral_template,
         &#39;extraction_prompt&#39;: self.extraction_prompt,
         &#39;extraction_model&#39;: self.extraction_model,
-        &#39;is_document_compressed&#39;: self.is_document_compressed,
+        &#39;is_document_compressed&#39;: is_document_compressed,
         &#39;document_compression_format&#39;: CompressionFormat(self.document_compression_format).value if self.document_compression_format else None,
         &#39;webhook&#39;: self.webhook,
+        &#39;timeout&#39;: self.timeout,
         &#39;raise_on_upstream_error&#39;: self.raise_on_upstream_error,
     }</code></pre>
 </details>
