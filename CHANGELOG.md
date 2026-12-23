@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `to_dict()` and `from_dict()` keep `rendering_stage`, `geolocation` and `proxified_response` of a `ScrapeConfig`, and
+  `timeout` of an `ExtractionConfig`: they were dropped, and the restored config sent a different request.
+- `ScreenshotConfig.from_dict()` restores `vision_deficiency` as a `VisionDeficiency`: it kept the string, and the
+  screenshot raised `AttributeError`.
+
 ## 2.2.0 (2026-12-09)
 
 ### Added
