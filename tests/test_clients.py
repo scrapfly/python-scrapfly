@@ -548,6 +548,52 @@ def test_an_extraction_error_returned_under_no_raise_carries_its_envelope(kind):
 
     assert response.error['code'] == 'ERR::EXTRACTION::NO_CONTENT'
     assert response.data is None and response.extraction_success is False
+    assert response.job_uuid is None
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('status, answer, job, data', [
+    pytest.param(201, {'success': True, 'job_uuid': 'job-1', 'webhook_name': 'my-webhook'}, 'job-1', None, id='queued'),
+    pytest.param(200, {'data': 'candy', 'content_type': 'text/plain'}, None, 'candy', id='extracted'),
+    pytest.param(200, {'data': 'candy', 'content_type': 'text/plain', 'job_uuid': 'job-1'}, None, 'candy', id='extracted with a job'),
+])
+def test_extraction_job_uuid(kind, status, answer, job, data):
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.extract(ExtractionConfig(body='<h1>x</h1>', content_type='text/html', webhook='my-webhook')))
+
+    response, _ = run(kind, lambda seen: json_reply(answer, status=status), scenario)
+
+    assert response.job_uuid == job
+    assert response.extraction_result == answer
+    assert response.data == data
+    assert response.content_type == answer.get('content_type')
+    assert response.extraction_success is (data is not None)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('reply', [
+    pytest.param(json_reply({'success': True}, status=201), id='no job'),
+    pytest.param(json_reply({'success': True, 'job_uuid': ''}, status=201), id='empty job'),
+    pytest.param((201, {'content-type': 'text/plain'}, [b'Created']), id='text'),
+])
+@pytest.mark.parametrize('raise_on_upstream_error', [True, False])
+def test_extraction_201_without_job(kind, reply, raise_on_upstream_error):
+    async def scenario(scrapfly):
+        config = ExtractionConfig(
+            body='<h1>x</h1>', content_type='text/html', webhook='my-webhook', raise_on_upstream_error=raise_on_upstream_error
+        )
+        with pytest.raises(ExtractionAPIError) as raised:
+            await resolve(scrapfly.extract(config))
+
+        return raised.value, await resolve(scrapfly.extract(config, no_raise=True))
+
+    (error, response), _ = run(kind, lambda seen: reply, scenario)
+
+    assert error.http_status_code == 201
+    assert 'without a job_uuid' in str(error)
+    assert response.error['http_code'] == 201
+    assert response.data is None
+    assert response.extraction_success is False
 
 
 @pytest.mark.parametrize('kind', CLIENTS)

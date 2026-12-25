@@ -982,6 +982,14 @@ class ExtractionApiResponse(ApiResponse):
         if not response.ok and 'error_id' not in self.result:
             self.result = error_without_envelope(response)
 
+        # Neither is a 201 that names no job.
+        if response.status_code == 201 and not self.job_uuid:
+            self.result = FrozenDict({
+                'http_code': 201,
+                'reason': response.reason or '',
+                'message': 'The API answered 201 without a job_uuid',
+            })
+
     @property
     def extraction_result(self) -> Optional[Dict]:
         extraction_result = self.result.get('result', None)
@@ -991,26 +999,31 @@ class ExtractionApiResponse(ApiResponse):
             return extraction_result
 
     @property
-    def data(self) -> Union[Dict, List, str]:  # depends on the LLM prompt
+    def job_uuid(self) -> Optional[str]:
+        """The job of an extraction with a webhook: the data is delivered to the webhook, and `data` is None."""
+        answer = self.result.get('result')
+        if self.status_code != 201 or not isinstance(answer, dict):
+            return None
+
+        return answer.get('job_uuid')
+
+    @property
+    def data(self) -> Optional[Union[Dict, List, str]]:  # depends on the LLM prompt
         if self.error is None:
-            return self.extraction_result['data']
+            return None if self.status_code == 201 else self.extraction_result['data']
 
         return None
 
     @property
     def content_type(self) -> Optional[str]:
         if self.error is None:
-            return self.extraction_result['content_type']
+            return None if self.status_code == 201 else self.extraction_result['content_type']
 
         return None
 
     @property
     def extraction_success(self) -> bool:
-        extraction_result = self.extraction_result
-        if extraction_result is None or extraction_result['data'] is None:
-            return False
-
-        return True
+        return self.data is not None
 
     @property
     def error(self) -> Optional[Dict]:
@@ -1034,3 +1047,9 @@ class ExtractionApiResponse(ApiResponse):
     def raise_for_result(self, raise_on_upstream_error=True, error_class=ExtractionAPIError):
         super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
         raise_for_an_error_without_envelope(self, error_class)
+
+        if self.status_code == 201 and not self.job_uuid:
+            args = api_error_args(self.result, http_status_code=201)
+            args.update(request=self.request, response=self.response, api_response=self)
+
+            raise error_class(**args)

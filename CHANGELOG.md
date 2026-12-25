@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `ExtractionApiResponse.job_uuid`: the job of an extraction with a webhook, whose data goes to the webhook. It is `None`
+  for any other extraction.
+
+### Fixed
+
+- `data`, `content_type` and `extraction_success` of an extraction with a webhook are `None`, `None` and `False`: they
+  raised `KeyError`.
+- `extract` raises `ExtractionAPIError` for a 201 that names no job.
+
 ## 2.2.2 (2026-12-24)
 
 ### Fixed
