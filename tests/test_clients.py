@@ -4,6 +4,7 @@ import gzip
 import inspect
 import json
 import re
+import socket
 import sys
 import threading
 import traceback
@@ -11,6 +12,7 @@ import tracemalloc
 from io import BytesIO
 from itertools import islice
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 
@@ -34,6 +36,12 @@ CLIENTS = ('sync', 'async')
 
 # The fake API drops the connection when it answers this.
 DROP = object()
+# The connection to the fake API is refused when it answers this.
+REFUSED = object()
+# So is the connection to the proxy in front of it.
+PROXY_REFUSED = object()
+# No connection of the pool is free in time when it answers this.
+POOL_TIMEOUT = object()
 # The connection to the fake API is not made in time when it answers this.
 CONNECT_TIMEOUT = object()
 # The fake API takes the request and never answers when it answers this.
@@ -110,7 +118,14 @@ def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None)
             reply = server(seen[-1])
 
             if reply is DROP:
-                raise requests.ConnectionError('dropped')
+                raise requests.ConnectionError(urllib3.exceptions.ProtocolError('Connection aborted.'))
+
+            if reply is REFUSED:
+                raise requests.ConnectionError(urllib3.exceptions.MaxRetryError(None, url, urllib3.exceptions.NewConnectionError(None, 'refused')))
+
+            if reply is PROXY_REFUSED:
+                refused = urllib3.exceptions.ProxyError('Unable to connect to proxy', urllib3.exceptions.NewConnectionError(None, 'refused'))
+                raise requests.exceptions.ProxyError(urllib3.exceptions.MaxRetryError(None, url, refused))
 
             if reply is CONNECT_TIMEOUT:
                 raise requests.ConnectTimeout(urllib3.exceptions.MaxRetryError(None, url, urllib3.exceptions.ConnectTimeoutError(None, 'timed out')))
@@ -141,7 +156,13 @@ def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None)
         reply = server(seen[-1])
 
         if reply is DROP:
-            raise httpx.ConnectError('dropped', request=request)
+            raise httpx.RemoteProtocolError('dropped', request=request)
+
+        if reply in (REFUSED, PROXY_REFUSED):
+            raise httpx.ConnectError('refused', request=request)
+
+        if reply is POOL_TIMEOUT:
+            raise httpx.PoolTimeout('full', request=request)
 
         if reply is CONNECT_TIMEOUT:
             raise httpx.ConnectTimeout('timed out', request=request)
@@ -496,9 +517,19 @@ def test_a_read_timeout_sends_a_call_again_only_when_it_reads_a_result(kind, cal
     assert len(requests_seen) == sends
 
 
-@pytest.mark.parametrize('kind', CLIENTS)
-@pytest.mark.parametrize('call', [*RUN_BY_THE_API, *READS])
-@pytest.mark.parametrize('failure', [DROP, CONNECT_TIMEOUT], ids=['dropped', 'connect-timeout'])
+@pytest.mark.parametrize('kind,call,failure', [
+    pytest.param(kind, *row.values, failure, id=f'{kind}-{row.id}-{name}')
+    for kinds, rows, failure, name in [
+        (CLIENTS, [*RUN_BY_THE_API, *READS], REFUSED, 'refused'),
+        (CLIENTS, [*RUN_BY_THE_API, *READS], PROXY_REFUSED, 'proxy-refused'),
+        (CLIENTS, [*RUN_BY_THE_API, *READS], CONNECT_TIMEOUT, 'connect-timeout'),
+        (CLIENTS, READS, DROP, 'dropped'),
+        # requests waits for a connection of its pool without a limit.
+        (['async'], [*RUN_BY_THE_API, *READS], POOL_TIMEOUT, 'pool-timeout'),
+    ]
+    for kind in kinds
+    for row in rows
+])
 def test_a_connection_that_fails_is_sent_again(kind, call, failure, monkeypatch):
     failures = [failure, failure]
 
@@ -628,10 +659,163 @@ def test_an_error_envelope_with_upstream_errors_allowed_is_returned(kind):
     assert response.screenshot_success is False
 
 
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('listens,sends', [(True, 1), (False, 5)], ids=['dropped', 'refused'])
+def test_scrape_resend_over_a_socket(kind, listens, sends, monkeypatch):
+    """The errors the HTTP libraries raise themselves: a connection that drops, and one that is refused."""
+    waits = []
+    monkeypatch.setattr(client, 'retry_delay', lambda attempt: waits.append(attempt) or 0)
+    monkeypatch.setattr(async_client, 'retry_delay', lambda attempt: waits.append(attempt) or 0)
+    accepted = []
+
+    with socket.create_server(('127.0.0.1', 0)) as listener:
+        host = f'http://127.0.0.1:{listener.getsockname()[1]}'
+
+        def drop():
+            while True:
+                try:
+                    connection, _ = listener.accept()
+                except OSError:
+                    return
+
+                accepted.append(connection.recv(65536))
+                connection.close()
+
+        if listens:
+            threading.Thread(target=drop, daemon=True).start()
+        else:
+            listener.close()
+
+        async def main():
+            config = ScrapeConfig(url='https://web-scraping.dev/')
+
+            if kind == 'sync':
+                return ScrapflyClient(key=KEY, host=host).scrape(config)
+
+            async with AsyncScrapflyClient(key=KEY, host=host) as scrapfly:
+                return await scrapfly.scrape(config)
+
+        with pytest.raises((requests.ConnectionError, httpx.TransportError)):
+            asyncio.run(main())
+
+        if listens:
+            listener.shutdown(socket.SHUT_RDWR)
+
+    assert len(waits) + 1 == sends
+    assert len(accepted) == (1 if listens else 0)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('config', [
+    pytest.param({'method': 'HEAD'}, id='head'),
+    pytest.param({'proxified_response': True}, id='proxified'),
+])
+def test_scrape_redirect_is_returned(kind, config):
+    """The redirect of the scraped page is the answer: nothing asks for its address, which here refuses connections."""
+    requested = []
+
+    class Api(BaseHTTPRequestHandler):
+        def answer(self):
+            requested.append(self.command)
+            self.send_response(302)
+            self.send_header('Location', 'http://127.0.0.1:9/next')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        do_GET = do_HEAD = answer
+
+        def log_message(self, *args):
+            pass
+
+    async def main():
+        scrape_config = ScrapeConfig(url='https://web-scraping.dev/', **config)
+
+        if kind == 'sync':
+            return ScrapflyClient(key=KEY, host=host).scrape(scrape_config)
+
+        async with AsyncScrapflyClient(key=KEY, host=host) as scrapfly:
+            return await scrapfly.scrape(scrape_config)
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Api) as server:
+        host = f'http://127.0.0.1:{server.server_port}'
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        result = asyncio.run(main())
+
+        server.shutdown()
+
+    assert (requested, result.status_code) == ([config.get('method', 'GET')], 302)
+
+
+def test_screenshot_redirect_is_followed():
+    """A redirect of the API's own address leads to the image."""
+    class Api(BaseHTTPRequestHandler):
+        def do_GET(self):
+            moved = self.path.startswith('/screenshot')
+            self.send_response(302 if moved else 200)
+            self.send_header('Location', '/image')
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', '0' if moved else '5')
+            self.end_headers()
+            self.wfile.write(b'' if moved else b'image')
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Api) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        scrapfly = ScrapflyClient(key=KEY, host=f'http://127.0.0.1:{server.server_port}')
+
+        result = scrapfly.screenshot(ScreenshotConfig(url='https://web-scraping.dev/'))
+
+        server.shutdown()
+
+    assert result.image == b'image'
+
+
+LOG = {'x-scrapfly-log': '01HEAD', 'x-scrapfly-log-url': 'https://web-scraping.dev/log'}
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('status, webhook, log, want', [
+    pytest.param(200, None, LOG, ('DONE', True, 200), id='done'),
+    pytest.param(200, None, {}, ('DONE', True, 200), id='no log'),
+    pytest.param(302, None, LOG, ('DONE', True, 302), id='redirect'),
+    pytest.param(200, 'my-webhook', {}, ('QUEUED', False, 0), id='webhook'),
+    pytest.param(302, 'my-webhook', {}, ('DONE', True, 302), id='webhook redirect'),
+    pytest.param(200, 'my-webhook', LOG, ('DONE', True, 200), id='webhook done'),
+])
+def test_scrape_head_result(kind, status, webhook, log, want, monkeypatch):
+    """The result of a HEAD scrape comes from the headers of the answer."""
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/', method='HEAD', webhook=webhook)))
+
+    answer, _ = run(kind, lambda request: (status, log, []), scenario, monkeypatch)
+
+    result = answer.scrape_result
+    assert (result['status'], result['success'], result['status_code']) == want
+    assert (answer.result['uuid'], result['log_url']) == (log.get('x-scrapfly-log', ''), log.get('x-scrapfly-log-url', ''))
+    assert answer.success
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('status, error_class', [(404, ApiHttpClientError), (502, ApiHttpServerError)])
+def test_scrape_head_error_without_code(kind, status, error_class, monkeypatch):
+    """A HEAD answer that names no error code raises the typed error of its status."""
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/', method='HEAD')))
+
+    with pytest.raises(ScrapflyError) as raised:
+        run(kind, lambda request: (status, {}, []), scenario, monkeypatch)
+
+    assert (type(raised.value), raised.value.http_status_code) == (error_class, status)
+
+
 UNSAFE_TO_REPEAT = [
     pytest.param(lambda scrapfly: scrapfly.cancel_crawl('7c7a7c3e'), id='crawl cancel'),
     pytest.param(lambda scrapfly: scrapfly.cloud_browser_run_stop('run-1'), id='cloud browser run stop'),
     *CRAWL_CREATES,
+    *RUN_BY_THE_API,
 ]
 
 
@@ -1545,7 +1729,7 @@ def test_async_operations_are_coroutines_with_the_sync_docstring():
 
 def test_async_concurrent_scrape_yields_results_and_errors(monkeypatch):
     def server(seen: Seen):
-        return DROP if seen.query['url'] == ['https://web-scraping.dev/down'] else json_reply(envelope(seen.query['url'][0]))
+        return REFUSED if seen.query['url'] == ['https://web-scraping.dev/down'] else json_reply(envelope(seen.query['url'][0]))
 
     async def scenario(scrapfly):
         configs = [ScrapeConfig(url=f'https://web-scraping.dev/{path}') for path in ('a', 'down', 'b')]

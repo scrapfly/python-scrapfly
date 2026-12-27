@@ -718,11 +718,12 @@ class ScrapflyApi(ScheduleClientMixin):
         :param no_raise: bool - if True, do not raise exception on error while the api response is a ScrapflyError for seamless integration
         :return: ScrapeApiResponse
 
-        A scrape whose connection cannot be made or drops before the answer is sent again, up to
-        5 times in all. One whose read times out (web_scraping_api_read_timeout) is not sent again:
-        the timeout is raised at once, requests.ReadTimeout from ScrapflyClient (a
-        requests.ConnectionError when the body stopped arriving), httpx.ReadTimeout from
-        AsyncScrapflyClient.
+        A scrape is sent again only when the connection cannot be made, up to 5 times in all. A
+        connection that drops before the answer is raised at once, requests.ConnectionError from
+        ScrapflyClient, httpx.TransportError from AsyncScrapflyClient: the scrape may have run, and
+        be charged. So is a read that times out (web_scraping_api_read_timeout): requests.ReadTimeout
+        from ScrapflyClient (a requests.ConnectionError when the body stopped arriving),
+        httpx.ReadTimeout from AsyncScrapflyClient.
 
         If you use no_raise=True, make sure to check the api_response.scrape_result.error attribute to handle the error.
         If the error is not none, you will get the following structure for example
@@ -742,7 +743,8 @@ class ScrapflyApi(ScheduleClientMixin):
     def _scrape(self, scrape_config:ScrapeConfig, no_raise:bool=False) -> Steps[ScrapeApiResponse]:
         try:
             logger.debug('--> %s Scrapping %s' % (scrape_config.method, scrape_config.url))
-            response = yield Call(tries=5, retry_read_timeout=False, **self._scrape_request(scrape_config=scrape_config))
+            # The redirect of the scraped page is the answer.
+            response = yield Call(tries=5, repeatable=False, allow_redirects=False, **self._scrape_request(scrape_config=scrape_config))
 
             if scrape_config.proxified_response is True:
                 # Proxified mode: the API returns the raw upstream response
@@ -810,7 +812,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         try:
             logger.debug('--> %s Screenshoting' % (screenshot_config.url))
-            response = yield Call(tries=5, retry_read_timeout=False, **self._screenshot_request(screenshot_config=screenshot_config))
+            response = yield Call(tries=5, repeatable=False, **self._screenshot_request(screenshot_config=screenshot_config))
             screenshot_api_response = self._handle_screenshot_response(response=response, screenshot_config=screenshot_config)
             return screenshot_api_response
         except GeneratorExit:
@@ -846,7 +848,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         try:
             logger.debug('--> %s Extracting data from' % (extraction_config.content_type))
-            response = yield Call(tries=5, retry_read_timeout=False, **self._extraction_request(extraction_config=extraction_config))
+            response = yield Call(tries=5, repeatable=False, **self._extraction_request(extraction_config=extraction_config))
             extraction_api_response = self._handle_extraction_response(response=response, extraction_config=extraction_config)
             return extraction_api_response
         except GeneratorExit:
@@ -1916,7 +1918,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT)
 
-        response = yield Call(tries=5, retry_read_timeout=False,
+        response = yield Call(tries=5, repeatable=False,
             method='POST',
             url=f'{self.host}/crawl/search',
             params={'key': self.key},

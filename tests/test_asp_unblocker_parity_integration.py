@@ -174,11 +174,8 @@ def redact(text: str) -> str:
 def _install_log_redaction() -> None:
     """Redact the key out of every log record, not just this module's messages.
 
-    The SDK's own retry logging is the leak that matters. `client.scrape` is
-    wrapped in `@backoff.on_exception(..., max_tries=5)`, and on a network
-    failure the `backoff` logger emits the requests exception verbatim — which
-    embeds the full request URL, with the key when it is in the query. Redacting
-    only this module's assertion messages would leave that untouched in the
+    The HTTP libraries log the request URL, with the key when it is in the
+    query. Redacting only this module's assertion messages would leave it in the
     captured-log section of a failing run.
 
     Installed at import rather than in a fixture: the records are emitted
@@ -213,11 +210,10 @@ _install_log_redaction()
 def counting_http_requests():
     """Count every HTTP request that actually leaves the process.
 
-    This has to sit BELOW the retry, not above it. `ScrapflyClient.scrape` is
-    decorated with `@backoff.on_exception(backoff.expo, exception=NetworkError,
-    max_tries=5)`, so one `scrape()` call can issue five real, separately
-    billed scrapes. Counting `scrape()` invocations would report the number the
-    matrix advertises no matter how many requests were charged for.
+    This has to sit BELOW the retry, not above it: `ScrapflyClient.scrape` sends
+    a request up to 5 times while the connection cannot be made. Counting
+    `scrape()` invocations would report the number the matrix advertises no
+    matter how many requests were sent.
 
     `requests.sessions.Session.send` is the single choke point: the module-level
     `requests.request` the SDK uses without an open session builds a Session and
@@ -695,19 +691,14 @@ def test_the_two_names_send_the_identical_request(matrix: Dict[str, Any], pair):
 def test_the_matrix_cost_exactly_the_advertised_number_of_scrapes(matrix: Dict[str, Any]):
     """Counted at the socket, below the SDK's retry loop.
 
-    `ScrapflyClient.scrape` is decorated with `@backoff.on_exception(backoff.expo,
-    exception=NetworkError, max_tries=5)`, so a single leg can become five real,
-    separately billed scrapes without the test noticing — the failure mode is a
-    slow anti-bot scrape that trips a timeout and gets re-issued while the first
-    is still running server-side. Counting `scrape()` calls would report the
-    advertised number no matter what was charged; this counts
+    `ScrapflyClient.scrape` sends a request again while the connection cannot be
+    made, so counting `scrape()` calls would report the advertised number no
+    matter what was sent; this counts
     `requests.Session.send`.
     """
     cost = matrix["__cost__"]
 
     assert cost["http_requests"] == cost["dispatched"], (
         f"the matrix dispatched {cost['dispatched']} leg(s) but put "
-        f"{cost['http_requests']} HTTP requests on the wire — the SDK retry loop "
-        f"re-issued {cost['http_requests'] - cost['dispatched']} real scrape(s), "
-        "each one billed"
+        f"{cost['http_requests']} HTTP requests on the wire"
     )

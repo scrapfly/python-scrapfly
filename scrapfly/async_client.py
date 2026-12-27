@@ -13,6 +13,9 @@ from .api_response import ScrapeApiResponse
 from .scrape_config import ScrapeConfig
 from .transport import Call, Sleep, Steps, Streamed, Work, authorized_options, retry_delay, signed, without_key
 
+# The connection never opened, so nothing was sent.
+CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
 
 class AsyncScrapflyClient(ScrapflyApi):
     """
@@ -103,7 +106,7 @@ class AsyncScrapflyClient(ScrapflyApi):
                 if attempt + 1 == step.tries:
                     raise
 
-                if isinstance(error, httpx.ReadTimeout) and not step.retry_read_timeout:
+                if not step.repeatable and not isinstance(error, CONNECT_ERRORS):
                     raise
 
                 await asyncio.sleep(retry_delay(attempt))

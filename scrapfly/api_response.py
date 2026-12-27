@@ -617,13 +617,18 @@ class ScrapeApiResponse(ApiResponse):
         self.large_object_handler = large_object_handler
 
         if self.scrape_config.method == 'HEAD':
+            uuid = self.response.headers.get('X-Scrapfly-Log', '')
+            # A scrape with a webhook, whose answer names no log, has not run yet.
+            queued = bool(self.scrape_config.webhook) and self.response.status_code == 200 and not uuid
             api_result = {
+                'uuid': uuid,
                 'result': {
                     'request_headers': {},
-                    'status': 'DONE',
-                    'success': 200 <= self.response.status_code < 300,
+                    'status': 'QUEUED' if queued else 'DONE',
+                    'success': not queued and 200 <= self.response.status_code < 400,
+                    'log_url': self.response.headers.get('X-Scrapfly-Log-Url', ''),
                     'response_headers': self.response.headers,
-                    'status_code': self.response.status_code,
+                    'status_code': 0 if queued else self.response.status_code,
                     'reason': self.response.reason,
                     'format': 'text',
                     'content': ''
@@ -690,7 +695,8 @@ class ScrapeApiResponse(ApiResponse):
         """
             Success means Scrapfly api reply correctly to the call, but the scrape can be unsuccessful if the upstream reply with error status code
         """
-        return 200 <= self.response.status_code <= 299
+        # The API answers a HEAD scrape with the page's own status, a redirect included.
+        return 200 <= self.response.status_code < (400 if self.scrape_config.method == 'HEAD' else 300)
 
     @property
     def scrape_success(self) -> bool:
@@ -916,6 +922,14 @@ class ScrapeApiResponse(ApiResponse):
     def raise_for_result(self, raise_on_upstream_error=True, error_class=ApiHttpClientError):
         super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
         if self.result['result']['status'] == 'DONE' and self.scrape_success is False:
+            if self.error is None:
+                # A HEAD answer that names no error code, a proxy's 502 for one.
+                status = self.response.status_code
+                args = api_error_args(error_without_envelope(self.response), http_status_code=status)
+                args.update(request=self.request, response=self.response, api_response=self)
+
+                raise (ApiHttpServerError if status >= 500 else error_class)(**args)
+
             error = ErrorFactory.create(api_response=self)
             if error:
                 if isinstance(error, UpstreamHttpError):

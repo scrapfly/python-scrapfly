@@ -1,18 +1,18 @@
 from typing import Union, Optional, Iterable
 
-import httpx
 from scrapy import Spider
 from scrapy.http import Request, Response
 from scrapy.spidermiddlewares.referer import RefererMiddleware as ScrapyRefererMidleware
 from scrapy.utils.defer import maybe_deferred_to_future
 from twisted.internet.defer import Deferred
-from twisted.web._newclient import ResponseNeverReceived
+from twisted.internet.error import ConnectError, DNSLookupError
 
 from .spider import ScrapflySpider
 from .request import ScrapflyScrapyRequest
 from .response import ScrapflyScrapyResponse
 
 from .. import HttpError, ScrapflyError
+from ..async_client import CONNECT_ERRORS
 
 
 def _in_session(response) -> bool:
@@ -80,15 +80,15 @@ class ScrapflyMiddleware:
         return None
 
     async def process_exception(self, request, exception:Union[str, Exception], spider:Optional[ScrapflySpider] = None):
+        # A plain Request has no scrape to send again.
+        if not isinstance(request, ScrapflyScrapyRequest):
+            raise exception
+
         spider = self._spider(spider)
         delay = 1
 
-        # A read timeout of AsyncScrapflyClient is raised, not retried.
-        if isinstance(exception, httpx.ReadTimeout):
-            raise exception
-
-        # ResponseNeverReceived from Twisted's HTTP client, TransportError from AsyncScrapflyClient's.
-        if isinstance(exception, (ResponseNeverReceived, httpx.TransportError)):
+        # Any other transport error is raised: the scrape may have run, and be charged.
+        if isinstance(exception, (*CONNECT_ERRORS, ConnectError, DNSLookupError)):
             return await self._retried(spider.retry(request, exception, delay))
 
         if isinstance(exception, ScrapflyError):

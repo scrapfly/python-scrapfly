@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `scrape()`, `screenshot()`, `extract()` and `crawl_search()` are sent again only when the connection cannot be made.
+  They were sent up to 5 times when the connection dropped before the answer too, so one call could be charged twice.
+  The dropped connection is now raised at once: `requests.ConnectionError` from `ScrapflyClient`,
+  `httpx.TransportError` from `AsyncScrapflyClient`. `ScrapflyMiddleware` follows the same rule for a Scrapy request.
+- `ScrapflyClient` returns the redirect of a scraped page instead of following it, as `AsyncScrapflyClient` does.
+
+### Fixed
+
+- A `HEAD` scrape of a page that redirects returns the page's 3xx in `status_code`: it raised `TypeError` in
+  `AsyncScrapflyClient`.
+- A `HEAD` scrape has its log in `result['uuid']` and `scrape_result['log_url']`, the status `QUEUED` until it runs when
+  it has a webhook, and `success` is true for a page that redirects.
+- A `HEAD` scrape answered an error without an error code raises `ApiHttpServerError` or `ApiHttpClientError`: it raised
+  `TypeError`.
+
 ## 2.4.3 (2026-12-31)
 
 ### Fixed
