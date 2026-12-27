@@ -497,6 +497,14 @@ def status_code(self) -&gt; int:
         if not response.ok and &#39;error_id&#39; not in self.result:
             self.result = error_without_envelope(response)
 
+        # Neither is a 201 that names no job.
+        if response.status_code == 201 and not self.job_uuid:
+            self.result = FrozenDict({
+                &#39;http_code&#39;: 201,
+                &#39;reason&#39;: response.reason or &#39;&#39;,
+                &#39;message&#39;: &#39;The API answered 201 without a job_uuid&#39;,
+            })
+
     @property
     def extraction_result(self) -&gt; Optional[Dict]:
         extraction_result = self.result.get(&#39;result&#39;, None)
@@ -506,26 +514,31 @@ def status_code(self) -&gt; int:
             return extraction_result
 
     @property
-    def data(self) -&gt; Union[Dict, List, str]:  # depends on the LLM prompt
+    def job_uuid(self) -&gt; Optional[str]:
+        &#34;&#34;&#34;The job of an extraction with a webhook: the data is delivered to the webhook, and `data` is None.&#34;&#34;&#34;
+        answer = self.result.get(&#39;result&#39;)
+        if self.status_code != 201 or not isinstance(answer, dict):
+            return None
+
+        return answer.get(&#39;job_uuid&#39;)
+
+    @property
+    def data(self) -&gt; Optional[Union[Dict, List, str]]:  # depends on the LLM prompt
         if self.error is None:
-            return self.extraction_result[&#39;data&#39;]
+            return None if self.status_code == 201 else self.extraction_result[&#39;data&#39;]
 
         return None
 
     @property
     def content_type(self) -&gt; Optional[str]:
         if self.error is None:
-            return self.extraction_result[&#39;content_type&#39;]
+            return None if self.status_code == 201 else self.extraction_result[&#39;content_type&#39;]
 
         return None
 
     @property
     def extraction_success(self) -&gt; bool:
-        extraction_result = self.extraction_result
-        if extraction_result is None or extraction_result[&#39;data&#39;] is None:
-            return False
-
-        return True
+        return self.data is not None
 
     @property
     def error(self) -&gt; Optional[Dict]:
@@ -548,7 +561,13 @@ def status_code(self) -&gt; int:
 
     def raise_for_result(self, raise_on_upstream_error=True, error_class=ExtractionAPIError):
         super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
-        raise_for_an_error_without_envelope(self, error_class)</code></pre>
+        raise_for_an_error_without_envelope(self, error_class)
+
+        if self.status_code == 201 and not self.job_uuid:
+            args = api_error_args(self.result, http_status_code=201)
+            args.update(request=self.request, response=self.response, api_response=self)
+
+            raise error_class(**args)</code></pre>
 </details>
 <div class="desc"></div>
 <h3>Ancestors</h3>
@@ -566,22 +585,22 @@ def status_code(self) -&gt; int:
 <pre><code class="python">@property
 def content_type(self) -&gt; Optional[str]:
     if self.error is None:
-        return self.extraction_result[&#39;content_type&#39;]
+        return None if self.status_code == 201 else self.extraction_result[&#39;content_type&#39;]
 
     return None</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
-<dt id="scrapfly.api_response.ExtractionApiResponse.data"><code class="name">prop <span class="ident">data</span> : Dict | List | str</code></dt>
+<dt id="scrapfly.api_response.ExtractionApiResponse.data"><code class="name">prop <span class="ident">data</span> : Dict | List | str | None</code></dt>
 <dd>
 <details class="source">
 <summary>
 <span>Expand source code</span>
 </summary>
 <pre><code class="python">@property
-def data(self) -&gt; Union[Dict, List, str]:  # depends on the LLM prompt
+def data(self) -&gt; Optional[Union[Dict, List, str]]:  # depends on the LLM prompt
     if self.error is None:
-        return self.extraction_result[&#39;data&#39;]
+        return None if self.status_code == 201 else self.extraction_result[&#39;data&#39;]
 
     return None</code></pre>
 </details>
@@ -626,13 +645,26 @@ def extraction_result(self) -&gt; Optional[Dict]:
 </summary>
 <pre><code class="python">@property
 def extraction_success(self) -&gt; bool:
-    extraction_result = self.extraction_result
-    if extraction_result is None or extraction_result[&#39;data&#39;] is None:
-        return False
-
-    return True</code></pre>
+    return self.data is not None</code></pre>
 </details>
 <div class="desc"></div>
+</dd>
+<dt id="scrapfly.api_response.ExtractionApiResponse.job_uuid"><code class="name">prop <span class="ident">job_uuid</span> : str | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def job_uuid(self) -&gt; Optional[str]:
+    &#34;&#34;&#34;The job of an extraction with a webhook: the data is delivered to the webhook, and `data` is None.&#34;&#34;&#34;
+    answer = self.result.get(&#39;result&#39;)
+    if self.status_code != 201 or not isinstance(answer, dict):
+        return None
+
+    return answer.get(&#39;job_uuid&#39;)</code></pre>
+</details>
+<div class="desc"><p>The job of an extraction with a webhook: the data is delivered to the webhook, and <code>data</code> is None.</p></div>
 </dd>
 </dl>
 <h3>Methods</h3>
@@ -663,7 +695,13 @@ def extraction_success(self) -&gt; bool:
 </summary>
 <pre><code class="python">def raise_for_result(self, raise_on_upstream_error=True, error_class=ExtractionAPIError):
     super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
-    raise_for_an_error_without_envelope(self, error_class)</code></pre>
+    raise_for_an_error_without_envelope(self, error_class)
+
+    if self.status_code == 201 and not self.job_uuid:
+        args = api_error_args(self.result, http_status_code=201)
+        args.update(request=self.request, response=self.response, api_response=self)
+
+        raise error_class(**args)</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -906,6 +944,16 @@ def content_format(self) -&gt; Literal[&#39;text&#39;, &#39;binary&#39;]:
 
         return content
 
+    @staticmethod
+    def payload(response: Response) -&gt; Any:
+        &#34;&#34;&#34;The data of a JSON or msgpack answer, its dates left as text.&#34;&#34;&#34;
+        if &#39;application/msgpack&#39; in response.headers.get(&#39;content-type&#39;, &#39;&#39;):
+            import msgpack
+
+            return msgpack.loads(response.content, strict_map_key=False)
+
+        return response.json()
+
     def __call__(self, content: bytes, content_type: str) -&gt; Union[str, Dict]:
         content_loader = None
 
@@ -979,6 +1027,29 @@ their corresponding <code>float</code> values, which is outside the JSON spec.</
 <dt id="scrapfly.api_response.ResponseBodyHandler.SUPPORTED_CONTENT_TYPES"><code class="name">var <span class="ident">SUPPORTED_CONTENT_TYPES</span></code></dt>
 <dd>
 <div class="desc"></div>
+</dd>
+</dl>
+<h3>Static methods</h3>
+<dl>
+<dt id="scrapfly.api_response.ResponseBodyHandler.payload"><code class="name flex">
+<span>def <span class="ident">payload</span></span>(<span>response: requests.models.Response) ‑> Any</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@staticmethod
+def payload(response: Response) -&gt; Any:
+    &#34;&#34;&#34;The data of a JSON or msgpack answer, its dates left as text.&#34;&#34;&#34;
+    if &#39;application/msgpack&#39; in response.headers.get(&#39;content-type&#39;, &#39;&#39;):
+        import msgpack
+
+        return msgpack.loads(response.content, strict_map_key=False)
+
+    return response.json()</code></pre>
+</details>
+<div class="desc"><p>The data of a JSON or msgpack answer, its dates left as text.</p></div>
 </dd>
 </dl>
 <h3>Methods</h3>
@@ -2049,6 +2120,7 @@ def screenshot_success(self) -&gt; bool:
 <li><code><a title="scrapfly.api_response.ExtractionApiResponse.extraction_result" href="#scrapfly.api_response.ExtractionApiResponse.extraction_result">extraction_result</a></code></li>
 <li><code><a title="scrapfly.api_response.ExtractionApiResponse.extraction_success" href="#scrapfly.api_response.ExtractionApiResponse.extraction_success">extraction_success</a></code></li>
 <li><code><a title="scrapfly.api_response.ExtractionApiResponse.handle_api_result" href="#scrapfly.api_response.ExtractionApiResponse.handle_api_result">handle_api_result</a></code></li>
+<li><code><a title="scrapfly.api_response.ExtractionApiResponse.job_uuid" href="#scrapfly.api_response.ExtractionApiResponse.job_uuid">job_uuid</a></code></li>
 <li><code><a title="scrapfly.api_response.ExtractionApiResponse.raise_for_result" href="#scrapfly.api_response.ExtractionApiResponse.raise_for_result">raise_for_result</a></code></li>
 </ul>
 </li>
@@ -2066,6 +2138,7 @@ def screenshot_success(self) -&gt; bool:
 <li><code><a title="scrapfly.api_response.ResponseBodyHandler.JSONDateTimeDecoder" href="#scrapfly.api_response.ResponseBodyHandler.JSONDateTimeDecoder">JSONDateTimeDecoder</a></code></li>
 <li><code><a title="scrapfly.api_response.ResponseBodyHandler.SUPPORTED_COMPRESSION" href="#scrapfly.api_response.ResponseBodyHandler.SUPPORTED_COMPRESSION">SUPPORTED_COMPRESSION</a></code></li>
 <li><code><a title="scrapfly.api_response.ResponseBodyHandler.SUPPORTED_CONTENT_TYPES" href="#scrapfly.api_response.ResponseBodyHandler.SUPPORTED_CONTENT_TYPES">SUPPORTED_CONTENT_TYPES</a></code></li>
+<li><code><a title="scrapfly.api_response.ResponseBodyHandler.payload" href="#scrapfly.api_response.ResponseBodyHandler.payload">payload</a></code></li>
 <li><code><a title="scrapfly.api_response.ResponseBodyHandler.read" href="#scrapfly.api_response.ResponseBodyHandler.read">read</a></code></li>
 <li><code><a title="scrapfly.api_response.ResponseBodyHandler.support" href="#scrapfly.api_response.ResponseBodyHandler.support">support</a></code></li>
 <li><code><a title="scrapfly.api_response.ResponseBodyHandler.verify" href="#scrapfly.api_response.ResponseBodyHandler.verify">verify</a></code></li>

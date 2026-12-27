@@ -90,12 +90,17 @@ el.replaceWith(d);
     def _init_transport(self):
         self.async_executor = ThreadPoolExecutor()
         self.http_session = None
+        # The session open() made, and the one the requests go through.
+        self._own_session: Optional[Session] = None
+        self._sending_session: Optional[Session] = None
 
         if self.debug is True:
             http.client.HTTPConnection.debuglevel = 5
 
     @cached_property
     def _http_handler(self):
+        self._sending_session = self.http_session
+
         return partial(self.http_session.request if self.http_session else requests.request)
 
     @property
@@ -133,7 +138,7 @@ el.replaceWith(d);
             except StopIteration as done:
                 return done.value
             except requests.RequestException as error:
-                # raise_for_status() prints the request URL, key included.
+                # raise_for_status() prints the request URL, with the key when it is in the query.
                 masked = without_key(error)
                 if masked is error:
                     raise
@@ -146,15 +151,53 @@ el.replaceWith(d);
             except BaseException as error:
                 value, send = error, steps.throw
 
-    def _perform(self, step: Call | Sleep) -&gt; Optional[Response]:
+    def _is_session_changed(self) -&gt; bool:
+        &#34;&#34;&#34;Whether the requests go through a session that may send an Authorization of the caller&#39;s own.&#34;&#34;&#34;
+        session = self._sending_session
+
+        if session is None:
+            return False
+
+        if session is not self._own_session or session.auth is not None:
+            return True
+
+        if &#39;authorization&#39; in CaseInsensitiveDict(session.headers):
+            return True
+
+        for adapter in session.adapters.values():
+            if type(adapter) is not HTTPAdapter:
+                return True
+
+        return False
+
+    def _request_options(self, call: Call) -&gt; Dict[str, Any]:
+        &#34;&#34;&#34;The options `call` is sent with: its key in a header, or in the query of a session the caller changed.&#34;&#34;&#34;
+        if self._is_session_changed():
+            return call.options
+
+        options = authorized_options(call.url, call.options, netrc=True)
+
+        if options is not call.options and self._sending_session is not None:
+            # requests leaves out a param set to None: the session&#39;s own key.
+            options[&#39;params&#39;][&#39;key&#39;] = None
+
+        return options
+
+    def _perform(self, step: Call | Sleep | Work) -&gt; Any:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
 
             return None
 
+        if isinstance(step, Work):
+            return step.function(*step.args)
+
+        handler = self._http_handler
+        options = self._request_options(step)
+
         for attempt in range(step.tries):
             try:
-                return self._http_handler(method=step.method, url=step.url, **step.options)
+                return handler(method=step.method, url=step.url, **options)
             except (*NetworkError, requests.RequestException) as error:
                 retries = isinstance(error, NetworkError) and attempt + 1 &lt; step.tries
 
@@ -169,7 +212,7 @@ el.replaceWith(d);
                 if masked is error:
                     raise
 
-                # The chained urllib3 errors print the key too.
+                # The chained urllib3 errors print that URL too.
                 raise masked from None
 
     # The private methods of the client before ScrapflyApi, still called by the Scrapy downloader and subclasses.
@@ -205,6 +248,9 @@ el.replaceWith(d);
             self.http_session.headers[&#39;accept-encoding&#39;] = self.body_handler.content_encoding
             self.http_session.headers[&#39;accept&#39;] = self.body_handler.accept
             self.http_session.headers[&#39;user-agent&#39;] = self.ua
+            # Once a request is sent, the handler keeps the session it went through.
+            if self._sending_session is None:
+                self._own_session = self.http_session
 
     def close(self):
         if self.http_session is not None:
@@ -794,7 +840,10 @@ def list_screenshot_schedules(self, *, status: Optional[str] = None) -&gt; Steps
         self.http_session.params[&#39;key&#39;] = self.key
         self.http_session.headers[&#39;accept-encoding&#39;] = self.body_handler.content_encoding
         self.http_session.headers[&#39;accept&#39;] = self.body_handler.accept
-        self.http_session.headers[&#39;user-agent&#39;] = self.ua</code></pre>
+        self.http_session.headers[&#39;user-agent&#39;] = self.ua
+        # Once a request is sent, the handler keeps the session it went through.
+        if self._sending_session is None:
+            self._own_session = self.http_session</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -923,6 +972,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <li><code><a title="scrapfly.api.ScrapflyApi.extract" href="api.html#scrapfly.api.ScrapflyApi.extract">extract</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_artifact" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_artifact">get_crawl_artifact</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents">get_crawl_contents</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents_batch" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents_batch">get_crawl_contents_batch</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_status" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_status">get_crawl_status</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_urls" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_urls">get_crawl_urls</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_schedule" href="schedule.html#scrapfly.schedule.ScheduleClientMixin.get_schedule">get_schedule</a></code></li>

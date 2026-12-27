@@ -116,7 +116,7 @@ el.replaceWith(d);
             except StopIteration as done:
                 return done.value
             except requests.RequestException as error:
-                # raise_for_status() prints the request URL, key included.
+                # raise_for_status() prints the request URL, with the key when it is in the query.
                 masked = without_key(error)
                 if masked is error:
                     raise
@@ -129,11 +129,14 @@ el.replaceWith(d);
             except BaseException as error:
                 value, send = error, steps.throw
 
-    async def _perform(self, step: Call | Sleep) -&gt; Optional[requests.Response]:
+    async def _perform(self, step: Call | Sleep | Work) -&gt; Any:
         if isinstance(step, Sleep):
             await asyncio.sleep(step.seconds)
 
             return None
+
+        if isinstance(step, Work):
+            return await asyncio.to_thread(step.function, *step.args)
 
         for attempt in range(step.tries):
             try:
@@ -148,7 +151,7 @@ el.replaceWith(d);
                 await asyncio.sleep(retry_delay(attempt))
 
     async def _send(self, call: Call) -&gt; requests.Response:
-        options = call.options
+        options = authorized_options(call.url, call.options)
         # requests encodes the query, the body and the multipart exactly as ScrapflyClient sends them.
         # Session.request drops a header set to None, prepare() alone rejects it.
         prepared = requests.Request(
@@ -780,6 +783,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <li><code><a title="scrapfly.api.ScrapflyApi.extract" href="api.html#scrapfly.api.ScrapflyApi.extract">extract</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_artifact" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_artifact">get_crawl_artifact</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents">get_crawl_contents</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents_batch" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents_batch">get_crawl_contents_batch</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_status" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_status">get_crawl_status</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_urls" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_urls">get_crawl_urls</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_schedule" href="schedule.html#scrapfly.schedule.ScheduleClientMixin.get_schedule">get_schedule</a></code></li>

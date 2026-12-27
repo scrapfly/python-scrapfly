@@ -393,6 +393,7 @@ differing chunk sizes, down to one byte at a time.</p></div>
         from twisted.web.http_headers import Headers
 
         request_data = spider.scrapfly_client._scrape_request(scrape_config=request.scrape_config)
+        request_data = authorized_options(request_data[&#39;url&#39;], request_data)
 
         uri = &#39;%s?%s&#39; % (request_data[&#39;url&#39;], urlencode(request_data[&#39;params&#39;]))
 

@@ -269,6 +269,8 @@ whatever charset the Content-Type names or omits.</p></div>
     DEFAULT_SCREENSHOT_API_READ_TIMEOUT = 130  # 120 real
     DEFAULT_EXTRACTION_API_READ_TIMEOUT = 165 # 155 real
     DEFAULT_CRAWLER_API_READ_TIMEOUT = 30
+    # Every page of a batch is read before the first byte of the answer.
+    DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT = 160
     # A search fans out over every requested crawl before answering.
     DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT = 60
     # Retrieval plus generation. The whole exchange is budgeted under the
@@ -1112,7 +1114,7 @@ whatever charset the Content-Type names or omits.</p></div>
             seen_correlations[cfg.correlation_id] = idx
             config_by_correlation[cfg.correlation_id] = cfg
 
-            # Drop `key` (batch key goes in the URL); pass everything
+            # Drop `key`: the batch request carries it; pass everything
             # else as a flat query-param dict. The server feeds each
             # entry through NewScrapeConfigFromRequest identically to
             # a /scrape call, so the wire contract is identical.
@@ -1153,11 +1155,8 @@ whatever charset the Content-Type names or omits.</p></div>
             # Batch-level error (plan gate, validation, insufficient
             # concurrency, etc.): a single body, msgpack when it was accepted, not multipart.
             try:
-                if self.body_handler.support(response.headers):
-                    body = self.body_handler(response.content, response.headers[&#39;content-type&#39;])
-                else:
-                    body = response.json()
-            except (EncoderError, Exception):
+                body = self.body_handler.payload(response)
+            except Exception:
                 body = {&#34;message&#34;: response.text, &#34;code&#34;: &#34;ERR::API::INTERNAL_ERROR&#34;}
             err_code = body.get(&#34;code&#34;, &#34;ERR::API::INTERNAL_ERROR&#34;)
             err_msg = body.get(&#34;message&#34;, &#34;&#34;) or body.get(&#34;reason&#34;, &#34;&#34;)
@@ -1527,7 +1526,7 @@ whatever charset the Content-Type names or omits.</p></div>
         url = f&#39;{self.host}/crawl&#39;
         body = crawler_config.to_request_body()
 
-        logger.debug(f&#34;Crawler API POST {url}?key=*** with a {&#39;multipart&#39; if &#39;files&#39; in body else &#39;JSON&#39;} body&#34;)
+        logger.debug(f&#34;Crawler API POST {url} with a {&#39;multipart&#39; if &#39;files&#39; in body else &#39;JSON&#39;} body&#34;)
 
         response = yield Call(
             method=&#39;POST&#39;,
@@ -1540,15 +1539,9 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         if response.status_code not in (200, 201):
-            # Log error details for debugging
-            try:
-                error_detail = response.json()
-            except ValueError:
-                error_detail = response.text
-            logger.debug(f&#34;Crawler API error ({response.status_code}): {error_detail}&#34;)
             self._handle_crawler_error_response(response)
 
-        result = response.json()
+        result = self.body_handler.payload(response)
         return CrawlerStartResponse(result)
 
     @operation
@@ -1575,7 +1568,7 @@ whatever charset the Content-Type names or omits.</p></div>
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
             url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/status&#39;,
-            params={&#39;key&#39;: self.key},  # key as query param (already correct)
+            params={&#39;key&#39;: self.key},
             timeout=timeout,
             headers={&#39;User-Agent&#39;: self.ua},
             verify=self.verify
@@ -1584,7 +1577,7 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code != 200:
             self._handle_crawler_error_response(response)
 
-        result = response.json()
+        result = self.body_handler.payload(response)
         return CrawlerStatusResponse(result)
 
     @operation
@@ -1681,7 +1674,7 @@ whatever charset the Content-Type names or omits.</p></div>
     def get_crawl_contents(
         self,
         uuid: str,
-        format: Literal[&#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;, &#39;extracted_data&#39;, &#39;page_metadata&#39;] = &#39;html&#39;
+        format: ContentFormat = &#39;html&#39;
     ) -&gt; Steps[Dict[str, Any]]:
         &#34;&#34;&#34;
         Get crawl contents in a specific format
@@ -1724,7 +1717,151 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code != 200:
             self._handle_crawler_error_response(response)
 
-        return response.json()
+        return self.body_handler.payload(response)
+
+    @operation
+    def get_crawl_contents_batch(
+        self,
+        uuid: str,
+        urls: List[str],
+        formats: Optional[List[ContentFormat]] = None
+    ) -&gt; Steps[Dict[str, Dict[str, str]]]:
+        &#34;&#34;&#34;
+        Get the contents of several crawled URLs in one call
+
+        :param uuid: Crawler job UUID
+        :param urls: URLs to retrieve, 100 at most
+        :param formats: Content formats to retrieve, [&#39;html&#39;] by default
+        :return: Dictionary with format {url: {format: content, ...}, ...}
+
+        Example:
+            ```python
+            urls = [&#39;https://web-scraping.dev/product/1&#39;, &#39;https://web-scraping.dev/product/2&#39;]
+            contents = client.get_crawl_contents_batch(uuid, urls, formats=[&#39;markdown&#39;, &#39;text&#39;])
+
+            for url, formats in contents.items():
+                print(f&#34;{url}: {len(formats[&#39;markdown&#39;])} chars&#34;)
+            ```
+        &#34;&#34;&#34;
+        if len(urls) &gt; 100:
+            raise ValueError(&#34;Maximum 100 URLs per batch request&#34;)
+
+        if not urls:
+            return {}
+
+        if formats is None:
+            formats = [&#39;html&#39;]
+
+        timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT)
+
+        params = {
+            &#39;key&#39;: self.key,
+            &#39;formats&#39;: &#39;,&#39;.join(formats)
+        }
+
+        response = yield Call(tries=5,
+            method=&#39;POST&#39;,
+            url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/contents/batch&#39;,
+            params=params,
+            data=&#39;\n&#39;.join(urls).encode(&#39;utf-8&#39;),
+            timeout=timeout,
+            headers={&#39;User-Agent&#39;: self.ua, &#39;Content-Type&#39;: &#39;text/plain&#39;},
+            verify=self.verify
+        )
+
+        if response.status_code != 200:
+            message, code = self._crawler_error(response)
+
+            raise ScrapflyCrawlerError(
+                message=f&#34;Batch content request failed: {response.status_code}: {message} ({code})&#34;,
+                code=&#34;BATCH_REQUEST_FAILED&#34;,
+                http_status_code=response.status_code
+            )
+
+        return (yield Work(self._batch_contents, response, formats))
+
+    @staticmethod
+    def _batch_contents(response: Response, formats: List[str]) -&gt; Dict[str, Dict[str, str]]:
+        &#34;&#34;&#34;The contents of a multipart answer by URL and format, `formats` being the ones asked for.&#34;&#34;&#34;
+        content_type = response.headers.get(&#39;Content-Type&#39;, &#39;&#39;)
+        if not content_type.startswith(&#39;multipart/related&#39;):
+            raise ScrapflyCrawlerError(
+                message=f&#34;Unexpected content type: {content_type}&#34;,
+                code=&#34;INVALID_RESPONSE&#34;,
+                http_status_code=500
+            )
+
+        # Extract boundary from Content-Type header
+        boundary = None
+        for part in content_type.split(&#39;;&#39;):
+            part = part.strip()
+            if part.startswith(&#39;boundary=&#39;):
+                boundary = part.split(&#39;=&#39;, 1)[1]
+                break
+
+        if not boundary:
+            raise ScrapflyCrawlerError(
+                message=&#34;No boundary found in multipart response&#34;,
+                code=&#34;INVALID_RESPONSE&#34;,
+                http_status_code=500
+            )
+
+        # Feed the Content-Type header, then the body in slices
+        parser = BytesFeedParser(policy=policy.default)
+        parser.feed(f&#34;Content-Type: {content_type}\r\n\r\n&#34;.encode(&#39;utf-8&#39;))
+        body = response.content
+
+        for start in range(0, len(body), BATCH_SLICE_BYTES):
+            parser.feed(body[start:start + BATCH_SLICE_BYTES])
+
+        message = parser.close()
+
+        # Extract content from each part
+        result = {}
+
+        for part in message.walk():
+            # Skip the container itself
+            if part.get_content_maintype() == &#39;multipart&#39;:
+                continue
+
+            # Get the URL from Content-Location header
+            content_location = part.get(&#39;Content-Location&#39;)
+            if not content_location:
+                continue
+
+            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+            explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
+            part_content_type = part.get_content_type()
+            format_type = explicit_format or None
+
+            if not format_type:
+                # Map MIME types to format names
+                if &#39;markdown&#39; in part_content_type:
+                    format_type = &#39;markdown&#39;
+                elif &#39;plain&#39; in part_content_type:
+                    if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
+                        format_type = &#39;axtree&#39;
+                    else:
+                        format_type = &#39;text&#39;
+                elif &#39;html&#39; in part_content_type:
+                    format_type = &#39;html&#39;
+                elif &#39;json&#39; in part_content_type:
+                    format_type = &#39;json&#39;
+
+            if not format_type:
+                continue
+
+            # Get content
+            content = part.get_payload(decode=True).decode(part.get_content_charset(&#39;utf-8&#39;), errors=&#39;replace&#39;)
+
+            # Initialize URL dict if needed
+            if content_location not in result:
+                result[content_location] = {}
+
+            # Store content
+            result[content_location][format_type] = content
+
+        return result
 
     @operation
     def get_crawl_urls(
@@ -1884,7 +2021,7 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerSearchError)
 
-        return CrawlerSearchResponse(response.json())
+        return CrawlerSearchResponse(self.body_handler.payload(response))
 
     @operation
     def crawl_prompt(
@@ -1963,7 +2100,7 @@ whatever charset the Content-Type names or omits.</p></div>
             self._handle_crawler_error_response(response, error_class=CrawlerPromptError)
 
         if not stream:
-            return response.json()
+            return self.body_handler.payload(response)
 
         return Streamed(response=response, decoder=PromptEventDecoder(response.status_code), chunk_size=512)
 
@@ -2036,7 +2173,7 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerExtractError)
 
-        return CrawlerExtractResponse(response.json())
+        return CrawlerExtractResponse(self.body_handler.payload(response))
 
     @operation
     def crawl_refresh_now(self, uuid: str) -&gt; Steps[CrawlerRefreshState]:
@@ -2084,7 +2221,7 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code not in (200, 202):
             self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-        return CrawlerRefreshState(response.json())
+        return CrawlerRefreshState(self.body_handler.payload(response))
 
     @operation
     def crawl_refresh_settings(
@@ -2149,7 +2286,7 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-        return CrawlerRefreshState(response.json())
+        return CrawlerRefreshState(self.body_handler.payload(response))
 
     @operation
     def crawl_refresh_history(self, uuid: str, limit: Optional[int] = None) -&gt; Steps[List[CrawlerRefreshEntry]]:
@@ -2191,7 +2328,17 @@ whatever charset the Content-Type names or omits.</p></div>
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-        return CrawlerRefreshState(response.json()).history
+        return CrawlerRefreshState(self.body_handler.payload(response)).history
+
+    @staticmethod
+    def _crawler_error(response: Response) -&gt; Tuple[str, str]:
+        &#34;&#34;&#34;The message and the code of an error answer of the Crawler API.&#34;&#34;&#34;
+        try:
+            error_data = ResponseBodyHandler.payload(response)
+            # The message is under message or error.
+            return error_data.get(&#39;message&#39;) or error_data.get(&#39;error&#39;) or &#39;Unknown error&#39;, error_data.get(&#39;code&#39;, &#39;ERR::CRAWLER::UNKNOWN&#39;)
+        except Exception:
+            return response.text, &#39;ERR::CRAWLER::UNKNOWN&#39;
 
     def _handle_crawler_error_response(self, response: Response, error_class: Optional[type] = None):
         &#34;&#34;&#34;
@@ -2201,14 +2348,7 @@ whatever charset the Content-Type names or omits.</p></div>
             HttpError. Endpoint-specific codes (ERR::CRAWLER::SEARCH_*) are
             worth catching on their own, and HttpError cannot be narrowed.
         &#34;&#34;&#34;
-        try:
-            error_data = response.json()
-            # The engine relays its own failures as {error: message, code}.
-            error_msg = error_data.get(&#39;message&#39;) or error_data.get(&#39;error&#39;) or &#39;Unknown error&#39;
-            error_code = error_data.get(&#39;code&#39;, &#39;ERR::CRAWLER::UNKNOWN&#39;)
-        except Exception:
-            error_msg = response.text
-            error_code = &#39;ERR::CRAWLER::UNKNOWN&#39;
+        error_msg, error_code = self._crawler_error(response)
 
         message = f&#34;Crawler API error ({response.status_code}): {error_msg}&#34;
 
@@ -2351,7 +2491,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @staticmethod
     def _path_segment(value: str) -&gt; str:
@@ -2400,7 +2540,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_run_info(self, run_id: str) -&gt; Steps[Dict]:
@@ -2424,7 +2564,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_run_stop(self, run_id: str) -&gt; Steps[Dict]:
@@ -2446,7 +2586,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_session(self, session_id: str) -&gt; Steps[Dict]:
@@ -2471,7 +2611,7 @@ whatever charset the Content-Type names or omits.</p></div>
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_wait_for_playback(
@@ -2552,7 +2692,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_get(self, extension_id: str) -&gt; Steps[Dict]:
@@ -2573,7 +2713,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_upload(self, file_path: str) -&gt; Steps[Dict]:
@@ -2596,7 +2736,7 @@ whatever charset the Content-Type names or omits.</p></div>
             )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_upload_from_url(self, extension_url: str) -&gt; Steps[Dict]:
@@ -2620,7 +2760,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_delete(self, extension_id: str) -&gt; Steps[Dict]:
@@ -2641,7 +2781,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_sessions(self) -&gt; Steps[Dict]:
@@ -2661,7 +2801,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     # --- Cloud Browser Credential Vault ---
     #
@@ -2704,7 +2844,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_list(self) -&gt; Steps[Dict]:
@@ -2724,7 +2864,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_get(self, vault_id: str) -&gt; Steps[Dict]:
@@ -2745,7 +2885,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_update(
@@ -2783,7 +2923,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_delete(self, vault_id: str) -&gt; Steps[Dict]:
@@ -2804,7 +2944,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_rotate(self, vault_id: str, current_vault_key: str) -&gt; Steps[Dict]:
@@ -2832,7 +2972,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_list(self, vault_id: str) -&gt; Steps[Dict]:
@@ -2853,7 +2993,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_create(
@@ -2904,7 +3044,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_update(
@@ -2977,7 +3117,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_delete(self, vault_id: str, item_id: str) -&gt; Steps[Dict]:
@@ -2999,7 +3139,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     # --- Cloud Browser Vault linked service (1Password) ---
     #
@@ -3072,7 +3212,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_update(
@@ -3138,7 +3278,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_unlink(self, vault_id: str, keep_items: bool = True) -&gt; Steps[Dict]:
@@ -3168,7 +3308,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_sync(self, vault_id: str, vault_key: str) -&gt; Steps[Dict]:
@@ -3201,7 +3341,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_test(
@@ -3260,7 +3400,7 @@ whatever charset the Content-Type names or omits.</p></div>
         )
 
         response.raise_for_status()
-        return response.json()</code></pre>
+        return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Settings and operations of the Scrapfly API. Use ScrapflyClient or AsyncScrapflyClient.</p></div>
 <h3>Ancestors</h3>
@@ -3295,6 +3435,10 @@ whatever charset the Content-Type names or omits.</p></div>
 <div class="desc"></div>
 </dd>
 <dt id="scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_API_READ_TIMEOUT"><code class="name">var <span class="ident">DEFAULT_CRAWLER_API_READ_TIMEOUT</span></code></dt>
+<dd>
+<div class="desc"></div>
+</dd>
+<dt id="scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT"><code class="name">var <span class="ident">DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT</span></code></dt>
 <dd>
 <div class="desc"></div>
 </dd>
@@ -3635,7 +3779,7 @@ def cloud_browser_extension_delete(self, extension_id: str) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Delete a browser extension.
 :param extension_id: The extension identifier to delete
@@ -3668,7 +3812,7 @@ def cloud_browser_extension_get(self, extension_id: str) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Get details of a specific browser extension.
 :param extension_id: The extension identifier
@@ -3700,7 +3844,7 @@ def cloud_browser_extension_list(self) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>List all browser extensions for the current account.
 :return: dict with 'extensions' list and 'quota' info (used, limit)</p></div>
@@ -3734,7 +3878,7 @@ def cloud_browser_extension_upload(self, file_path: str) -&gt; Steps[Dict]:
         )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Upload a browser extension from a local file (.zip or .crx).
 :param file_path: Path to the extension file
@@ -3770,7 +3914,7 @@ def cloud_browser_extension_upload_from_url(self, extension_url: str) -&gt; Step
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Install a browser extension from a URL pointing to a .crx file.
 URL-based extensions auto-update on each browser session start.
@@ -3831,7 +3975,7 @@ def cloud_browser_playback(self, run_id: str) -&gt; Steps[Dict]:
 
     response.raise_for_status()
 
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Get playback info for a debug session recording.
 :param run_id: The unique run identifier
@@ -3890,7 +4034,7 @@ def cloud_browser_run_info(self, run_id: str) -&gt; Steps[Dict]:
 
     response.raise_for_status()
 
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Get the information of a Cloud Browser run: its state, its time and bandwidth, and the API credits it costs.
 A running run answers its cost so far.
@@ -3926,7 +4070,7 @@ def cloud_browser_run_stop(self, run_id: str) -&gt; Steps[Dict]:
 
     response.raise_for_status()
 
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Terminate a Cloud Browser run. The call is sent once: a stop that already went through answers 404.
 :param run_id: The unique run identifier
@@ -3963,7 +4107,7 @@ def cloud_browser_session(self, session_id: str) -&gt; Steps[Dict]:
 
     response.raise_for_status()
 
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Get one running Cloud Browser session of the key's project and environment.
 :param session_id: The session identifier
@@ -4028,7 +4172,7 @@ def cloud_browser_sessions(self) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>List all running Cloud Browser sessions.
 :return: dict with 'sessions' list and 'total' count</p></div>
@@ -4116,7 +4260,7 @@ def cloud_browser_unblock(
 
     response.raise_for_status()
 
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Bypass anti-bot protection and get a ready-to-use browser session.</p>
 <p>Unblock always uses a residential proxy (no proxy pool selection) and
@@ -4173,7 +4317,7 @@ def cloud_browser_vault_create(self, name: str, description: Optional[str] = Non
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Create a new credential vault. The response includes the freshly
 generated vault key under the <code>key</code> field — this is the ONLY time
@@ -4209,7 +4353,7 @@ def cloud_browser_vault_delete(self, vault_id: str) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Delete a vault and all its items.
 :param vault_id: The vault identifier
@@ -4242,7 +4386,7 @@ def cloud_browser_vault_get(self, vault_id: str) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Fetch metadata for a single vault (no secret material).
 :param vault_id: The vault identifier
@@ -4305,7 +4449,7 @@ def cloud_browser_vault_item_create(
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Add an item to a vault. Requires the vault key in X-Vault-Key —
 the server uses it to wrap a per-row DEK that encrypts the secret.</p>
@@ -4347,7 +4491,7 @@ def cloud_browser_vault_item_delete(self, vault_id: str, item_id: str) -&gt; Ste
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Delete an item from a vault.
 :param vault_id: The vault identifier
@@ -4381,7 +4525,7 @@ def cloud_browser_vault_item_list(self, vault_id: str) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>List items in a vault (metadata only — no secret material).
 :param vault_id: The vault identifier
@@ -4466,7 +4610,7 @@ def cloud_browser_vault_item_update(
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Update an item. Metadata-only patches (label/origin/username) do
 NOT require X-Vault-Key. Patching the secret triggers
@@ -4511,7 +4655,7 @@ def cloud_browser_vault_list(self) -&gt; Steps[Dict]:
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>List all credential vaults on the account (no secret material).
 :return: dict with <code>vaults</code> list</p></div>
@@ -4550,7 +4694,7 @@ def cloud_browser_vault_rotate(self, vault_id: str, current_vault_key: str) -&gt
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Rotate the vault encryption key. Requires the CURRENT key in the
 X-Vault-Key header. Server generates a fresh key, rewraps every
@@ -4629,7 +4773,7 @@ def cloud_browser_vault_service_link(
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Link a manual vault to an external secret manager. The service-account
 token is sealed as a reserved blob item under the vault key, so
@@ -4695,7 +4839,7 @@ def cloud_browser_vault_service_sync(self, vault_id: str, vault_key: str) -&gt; 
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Force a sync now. Requires X-Vault-Key: the server opens the sealed
 service-account token with it, and a key that cannot open the vault
@@ -4775,7 +4919,7 @@ def cloud_browser_vault_service_test(
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Probe the provider credentials and enumerate the upstream vaults the
 service account can see. Reads no secret material.</p>
@@ -4831,7 +4975,7 @@ def cloud_browser_vault_service_unlink(self, vault_id: str, keep_items: bool = T
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Unlink the provider and turn the vault back into a manual one. The
 sealed service-account token is always deleted; <code>keep_items</code> decides
@@ -4916,7 +5060,7 @@ def cloud_browser_vault_service_update(
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Update the link: rotate the service-account token, replace the
 selection rules, or both. X-Vault-Key is required only when <code>token</code>
@@ -4980,7 +5124,7 @@ def cloud_browser_vault_update(
     )
 
     response.raise_for_status()
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Update vault metadata (name and/or description). Does NOT touch
 encrypted material; X-Vault-Key is not required.</p>
@@ -5180,7 +5324,7 @@ def crawl_extract(
     if response.status_code != 200:
         self._handle_crawler_error_response(response, error_class=CrawlerExtractError)
 
-    return CrawlerExtractResponse(response.json())</code></pre>
+    return CrawlerExtractResponse(self.body_handler.payload(response))</code></pre>
 </details>
 <div class="desc"><p>Extract a structured object from the content of one or more crawls.</p>
 <p><code>POST /crawl/extract</code> retrieves like :py:meth:<code>crawl_prompt</code> and
@@ -5292,7 +5436,7 @@ def crawl_prompt(
         self._handle_crawler_error_response(response, error_class=CrawlerPromptError)
 
     if not stream:
-        return response.json()
+        return self.body_handler.payload(response)
 
     return Streamed(response=response, decoder=PromptEventDecoder(response.status_code), chunk_size=512)</code></pre>
 </details>
@@ -5371,7 +5515,7 @@ def crawl_refresh_history(self, uuid: str, limit: Optional[int] = None) -&gt; St
     if response.status_code != 200:
         self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-    return CrawlerRefreshState(response.json()).history</code></pre>
+    return CrawlerRefreshState(self.body_handler.payload(response)).history</code></pre>
 </details>
 <div class="desc"><p>Read a crawl's refresh timeline, newest last.</p>
 <p><code>GET /crawl/{uuid}/refresh/history</code>. The server keeps the 50 most
@@ -5440,7 +5584,7 @@ def crawl_refresh_now(self, uuid: str) -&gt; Steps[CrawlerRefreshState]:
     if response.status_code not in (200, 202):
         self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-    return CrawlerRefreshState(response.json())</code></pre>
+    return CrawlerRefreshState(self.body_handler.payload(response))</code></pre>
 </details>
 <div class="desc"><p>Run one refresh of an existing crawl immediately, without waiting for
 the next scheduled period.</p>
@@ -5534,7 +5678,7 @@ def crawl_refresh_settings(
     if response.status_code != 200:
         self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-    return CrawlerRefreshState(response.json())</code></pre>
+    return CrawlerRefreshState(self.body_handler.payload(response))</code></pre>
 </details>
 <div class="desc"><p>Change the refresh schedule of an existing crawl.</p>
 <p><code>PATCH /crawl/{uuid}/refresh</code>. Both arguments are optional and only
@@ -5635,7 +5779,7 @@ def crawl_search(
     if response.status_code != 200:
         self._handle_crawler_error_response(response, error_class=CrawlerSearchError)
 
-    return CrawlerSearchResponse(response.json())</code></pre>
+    return CrawlerSearchResponse(self.body_handler.payload(response))</code></pre>
 </details>
 <div class="desc"><p>Search across the search indexes of one or more crawls.</p>
 <p>The collection form is the real endpoint: <code>POST /crawl/search</code> fans
@@ -5892,7 +6036,7 @@ artifact.save('crawl.warc.gz')
 def get_crawl_contents(
     self,
     uuid: str,
-    format: Literal[&#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;, &#39;extracted_data&#39;, &#39;page_metadata&#39;] = &#39;html&#39;
+    format: ContentFormat = &#39;html&#39;
 ) -&gt; Steps[Dict[str, Any]]:
     &#34;&#34;&#34;
     Get crawl contents in a specific format
@@ -5935,7 +6079,7 @@ def get_crawl_contents(
     if response.status_code != 200:
         self._handle_crawler_error_response(response)
 
-    return response.json()</code></pre>
+    return self.body_handler.payload(response)</code></pre>
 </details>
 <div class="desc"><p>Get crawl contents in a specific format</p>
 <p>Retrieves extracted content from crawled pages in the format(s) specified
@@ -5953,6 +6097,89 @@ contents = result['contents']
 # Access specific URL
 for url, content in contents.items():
     print(f&quot;{url}: {len(content)} chars&quot;)
+</code></pre></div>
+</dd>
+<dt id="scrapfly.api.ScrapflyApi.get_crawl_contents_batch"><code class="name flex">
+<span>def <span class="ident">get_crawl_contents_batch</span></span>(<span>self,<br>uuid: str,<br>urls: List[str],<br>formats: List[Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata']] | None = None) ‑> Steps[typing.Dict[str, typing.Dict[str, str]]]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@operation
+def get_crawl_contents_batch(
+    self,
+    uuid: str,
+    urls: List[str],
+    formats: Optional[List[ContentFormat]] = None
+) -&gt; Steps[Dict[str, Dict[str, str]]]:
+    &#34;&#34;&#34;
+    Get the contents of several crawled URLs in one call
+
+    :param uuid: Crawler job UUID
+    :param urls: URLs to retrieve, 100 at most
+    :param formats: Content formats to retrieve, [&#39;html&#39;] by default
+    :return: Dictionary with format {url: {format: content, ...}, ...}
+
+    Example:
+        ```python
+        urls = [&#39;https://web-scraping.dev/product/1&#39;, &#39;https://web-scraping.dev/product/2&#39;]
+        contents = client.get_crawl_contents_batch(uuid, urls, formats=[&#39;markdown&#39;, &#39;text&#39;])
+
+        for url, formats in contents.items():
+            print(f&#34;{url}: {len(formats[&#39;markdown&#39;])} chars&#34;)
+        ```
+    &#34;&#34;&#34;
+    if len(urls) &gt; 100:
+        raise ValueError(&#34;Maximum 100 URLs per batch request&#34;)
+
+    if not urls:
+        return {}
+
+    if formats is None:
+        formats = [&#39;html&#39;]
+
+    timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT)
+
+    params = {
+        &#39;key&#39;: self.key,
+        &#39;formats&#39;: &#39;,&#39;.join(formats)
+    }
+
+    response = yield Call(tries=5,
+        method=&#39;POST&#39;,
+        url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/contents/batch&#39;,
+        params=params,
+        data=&#39;\n&#39;.join(urls).encode(&#39;utf-8&#39;),
+        timeout=timeout,
+        headers={&#39;User-Agent&#39;: self.ua, &#39;Content-Type&#39;: &#39;text/plain&#39;},
+        verify=self.verify
+    )
+
+    if response.status_code != 200:
+        message, code = self._crawler_error(response)
+
+        raise ScrapflyCrawlerError(
+            message=f&#34;Batch content request failed: {response.status_code}: {message} ({code})&#34;,
+            code=&#34;BATCH_REQUEST_FAILED&#34;,
+            http_status_code=response.status_code
+        )
+
+    return (yield Work(self._batch_contents, response, formats))</code></pre>
+</details>
+<div class="desc"><p>Get the contents of several crawled URLs in one call</p>
+<p>:param uuid: Crawler job UUID
+:param urls: URLs to retrieve, 100 at most
+:param formats: Content formats to retrieve, ['html'] by default
+:return: Dictionary with format {url: {format: content, &hellip;}, &hellip;}</p>
+<p>Example
+-----=</p>
+<pre><code class="language-python">urls = ['https://web-scraping.dev/product/1', 'https://web-scraping.dev/product/2']
+contents = client.get_crawl_contents_batch(uuid, urls, formats=['markdown', 'text'])
+
+for url, formats in contents.items():
+    print(f&quot;{url}: {len(formats['markdown'])} chars&quot;)
 </code></pre></div>
 </dd>
 <dt id="scrapfly.api.ScrapflyApi.get_crawl_status"><code class="name flex">
@@ -5987,7 +6214,7 @@ def get_crawl_status(self, uuid: str) -&gt; Steps[CrawlerStatusResponse]:
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
         url=f&#39;{self.host}/crawl/{self._path_segment(uuid)}/status&#39;,
-        params={&#39;key&#39;: self.key},  # key as query param (already correct)
+        params={&#39;key&#39;: self.key},
         timeout=timeout,
         headers={&#39;User-Agent&#39;: self.ua},
         verify=self.verify
@@ -5996,7 +6223,7 @@ def get_crawl_status(self, uuid: str) -&gt; Steps[CrawlerStatusResponse]:
     if response.status_code != 200:
         self._handle_crawler_error_response(response)
 
-    result = response.json()
+    result = self.body_handler.payload(response)
     return CrawlerStatusResponse(result)</code></pre>
 </details>
 <div class="desc"><p>Get crawler job status</p>
@@ -6580,7 +6807,7 @@ def scrape_batch(
         seen_correlations[cfg.correlation_id] = idx
         config_by_correlation[cfg.correlation_id] = cfg
 
-        # Drop `key` (batch key goes in the URL); pass everything
+        # Drop `key`: the batch request carries it; pass everything
         # else as a flat query-param dict. The server feeds each
         # entry through NewScrapeConfigFromRequest identically to
         # a /scrape call, so the wire contract is identical.
@@ -6621,11 +6848,8 @@ def scrape_batch(
         # Batch-level error (plan gate, validation, insufficient
         # concurrency, etc.): a single body, msgpack when it was accepted, not multipart.
         try:
-            if self.body_handler.support(response.headers):
-                body = self.body_handler(response.content, response.headers[&#39;content-type&#39;])
-            else:
-                body = response.json()
-        except (EncoderError, Exception):
+            body = self.body_handler.payload(response)
+        except Exception:
             body = {&#34;message&#34;: response.text, &#34;code&#34;: &#34;ERR::API::INTERNAL_ERROR&#34;}
         err_code = body.get(&#34;code&#34;, &#34;ERR::API::INTERNAL_ERROR&#34;)
         err_msg = body.get(&#34;message&#34;, &#34;&#34;) or body.get(&#34;reason&#34;, &#34;&#34;)
@@ -6836,7 +7060,7 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
     url = f&#39;{self.host}/crawl&#39;
     body = crawler_config.to_request_body()
 
-    logger.debug(f&#34;Crawler API POST {url}?key=*** with a {&#39;multipart&#39; if &#39;files&#39; in body else &#39;JSON&#39;} body&#34;)
+    logger.debug(f&#34;Crawler API POST {url} with a {&#39;multipart&#39; if &#39;files&#39; in body else &#39;JSON&#39;} body&#34;)
 
     response = yield Call(
         method=&#39;POST&#39;,
@@ -6849,15 +7073,9 @@ def start_crawl(self, crawler_config: CrawlerConfig) -&gt; Steps[CrawlerStartRes
     )
 
     if response.status_code not in (200, 201):
-        # Log error details for debugging
-        try:
-            error_detail = response.json()
-        except ValueError:
-            error_detail = response.text
-        logger.debug(f&#34;Crawler API error ({response.status_code}): {error_detail}&#34;)
         self._handle_crawler_error_response(response)
 
-    result = response.json()
+    result = self.body_handler.payload(response)
     return CrawlerStartResponse(result)</code></pre>
 </details>
 <div class="desc"><p>Start a crawler job</p>
@@ -6942,6 +7160,7 @@ print(f&quot;Crawler started: {response.uuid}&quot;)
 <li><code><a title="scrapfly.api.ScrapflyApi.DATETIME_FORMAT" href="#scrapfly.api.ScrapflyApi.DATETIME_FORMAT">DATETIME_FORMAT</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.DEFAULT_CONNECT_TIMEOUT" href="#scrapfly.api.ScrapflyApi.DEFAULT_CONNECT_TIMEOUT">DEFAULT_CONNECT_TIMEOUT</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_API_READ_TIMEOUT" href="#scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_API_READ_TIMEOUT">DEFAULT_CRAWLER_API_READ_TIMEOUT</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT" href="#scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT">DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_PROMPT_API_READ_TIMEOUT" href="#scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_PROMPT_API_READ_TIMEOUT">DEFAULT_CRAWLER_PROMPT_API_READ_TIMEOUT</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT" href="#scrapfly.api.ScrapflyApi.DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT">DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.DEFAULT_EXTRACTION_API_READ_TIMEOUT" href="#scrapfly.api.ScrapflyApi.DEFAULT_EXTRACTION_API_READ_TIMEOUT">DEFAULT_EXTRACTION_API_READ_TIMEOUT</a></code></li>
@@ -7004,6 +7223,7 @@ print(f&quot;Crawler started: {response.uuid}&quot;)
 <li><code><a title="scrapfly.api.ScrapflyApi.get_browser_monitoring_timeseries" href="#scrapfly.api.ScrapflyApi.get_browser_monitoring_timeseries">get_browser_monitoring_timeseries</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_artifact" href="#scrapfly.api.ScrapflyApi.get_crawl_artifact">get_crawl_artifact</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents" href="#scrapfly.api.ScrapflyApi.get_crawl_contents">get_crawl_contents</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents_batch" href="#scrapfly.api.ScrapflyApi.get_crawl_contents_batch">get_crawl_contents_batch</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_status" href="#scrapfly.api.ScrapflyApi.get_crawl_status">get_crawl_status</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_urls" href="#scrapfly.api.ScrapflyApi.get_crawl_urls">get_crawl_urls</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawler_monitoring_metrics" href="#scrapfly.api.ScrapflyApi.get_crawler_monitoring_metrics">get_crawler_monitoring_metrics</a></code></li>

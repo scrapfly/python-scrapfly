@@ -37,8 +37,8 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>API calls written once, run by ScrapflyClient (requests) and AsyncScrapflyClient (httpx).</p>
-<p>An operation is a generator: it yields a Call or a Sleep and is sent back the
-requests.Response (None after a Sleep), so building the request and reading the
+<p>An operation is a generator: it yields a Call, a Sleep or a Work and is sent back the
+requests.Response, None after a Sleep, or what the Work returns, so building the request and reading the
 response are shared, and only the clients' run loops do I/O.</p>
 </section>
 <section>
@@ -48,6 +48,48 @@ response are shared, and only the clients' run loops do I/O.</p>
 <section>
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
+<dt id="scrapfly.transport.authorized_options"><code class="name flex">
+<span>def <span class="ident">authorized_options</span></span>(<span>url: str, options: dict[str, typing.Any], *, netrc: bool = False) ‑> dict[str, typing.Any]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def authorized_options(url: str, options: dict[str, Any], *, netrc: bool = False) -&gt; dict[str, Any]:
+    &#34;&#34;&#34;
+    The options of a request with the key of their params in `Authorization: Bearer`, a header dropped on a redirect to
+    another host. They are returned as they are, key in the params, when no header can carry the key and when the host
+    has a user, who takes that header: in its URL or, with `netrc`, in the netrc file requests reads.
+    &#34;&#34;&#34;
+    params = dict(options.get(&#39;params&#39;) or {})
+    key = params.pop(&#39;key&#39;, None)
+
+    if not isinstance(key, str) or not key.strip():
+        return options
+
+    if not key.isascii() or not key.isprintable():
+        return options
+
+    if &#39;@&#39; in urlsplit(url).netloc:
+        return options
+
+    if netrc and get_netrc_auth(url):
+        return options
+
+    headers = dict(options.get(&#39;headers&#39;) or {})
+    headers[&#39;authorization&#39;] = f&#39;Bearer {key.strip()}&#39;
+
+    authorized = dict(options)
+    authorized[&#39;params&#39;] = params
+    authorized[&#39;headers&#39;] = headers
+
+    return authorized</code></pre>
+</details>
+<div class="desc"><p>The options of a request with the key of their params in <code>Authorization: Bearer</code>, a header dropped on a redirect to
+another host. They are returned as they are, key in the params, when no header can carry the key and when the host
+has a user, who takes that header: in its URL or, with <code>netrc</code>, in the netrc file requests reads.</p></div>
+</dd>
 <dt id="scrapfly.transport.ready"><code class="name flex">
 <span>def <span class="ident">ready</span></span>(<span>value: ~T) ‑> Steps[~T]</span>
 </code></dt>
@@ -110,7 +152,7 @@ response are shared, and only the clients' run loops do I/O.</p>
 <pre><code class="python">def without_key(error: BaseException) -&gt; BaseException:
     &#34;&#34;&#34;The error with the API key masked, or the error itself when it does not print one.
 
-    requests puts the request URL in a connection error message, query and key included.
+    requests puts the request URL in a connection error message, with its query, which has the key when no header does.
     &#34;&#34;&#34;
     message = str(error)
     if not KEY_IN_URL.search(message):
@@ -123,7 +165,7 @@ response are shared, and only the clients' run loops do I/O.</p>
     return type(error)(masked)</code></pre>
 </details>
 <div class="desc"><p>The error with the API key masked, or the error itself when it does not print one.</p>
-<p>requests puts the request URL in a connection error message, query and key included.</p></div>
+<p>requests puts the request URL in a connection error message, with its query, which has the key when no header does.</p></div>
 </dd>
 </dl>
 </section>
@@ -296,6 +338,24 @@ class Streamed(Generic[T]):
 </dd>
 </dl>
 </dd>
+<dt id="scrapfly.transport.Work"><code class="flex name class">
+<span>class <span class="ident">Work</span></span>
+<span>(</span><span>function: Callable[..., Any], *args: Any)</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">class Work:
+    &#34;&#34;&#34;A computation long enough to hold an event loop: AsyncScrapflyClient runs it in a thread.&#34;&#34;&#34;
+
+    def __init__(self, function: Callable[..., Any], *args: Any):
+        self.function = function
+        self.args = args</code></pre>
+</details>
+<div class="desc"><p>A computation long enough to hold an event loop: AsyncScrapflyClient runs it in a thread.</p></div>
+</dd>
 <dt id="scrapfly.transport.operation"><code class="flex name class">
 <span>class <span class="ident">operation</span></span>
 <span>(</span><span>steps: Callable[Concatenate[Any, ~P], Steps[~R]])</span>
@@ -348,6 +408,7 @@ class Streamed(Generic[T]):
 </li>
 <li><h3><a href="#header-functions">Functions</a></h3>
 <ul class="">
+<li><code><a title="scrapfly.transport.authorized_options" href="#scrapfly.transport.authorized_options">authorized_options</a></code></li>
 <li><code><a title="scrapfly.transport.ready" href="#scrapfly.transport.ready">ready</a></code></li>
 <li><code><a title="scrapfly.transport.retry_delay" href="#scrapfly.transport.retry_delay">retry_delay</a></code></li>
 <li><code><a title="scrapfly.transport.signed" href="#scrapfly.transport.signed">signed</a></code></li>
@@ -384,6 +445,9 @@ class Streamed(Generic[T]):
 <li><code><a title="scrapfly.transport.Streamed.finish" href="#scrapfly.transport.Streamed.finish">finish</a></code></li>
 <li><code><a title="scrapfly.transport.Streamed.response" href="#scrapfly.transport.Streamed.response">response</a></code></li>
 </ul>
+</li>
+<li>
+<h4><code><a title="scrapfly.transport.Work" href="#scrapfly.transport.Work">Work</a></code></h4>
 </li>
 <li>
 <h4><code><a title="scrapfly.transport.operation" href="#scrapfly.transport.operation">operation</a></code></h4>

@@ -372,11 +372,11 @@ so callers can branch on it without parsing the message string.</p></div>
 
         if not response.content:
             return None
-        return response.json()
+        return self.body_handler.payload(response)
 
     def _raise_schedule_error(self, response) -&gt; None:
         try:
-            envelope = response.json()
+            envelope = self.body_handler.payload(response)
         except Exception:
             envelope = {}
         code = envelope.get(&#34;error&#34;, &#34;ERR::SCHEDULER::BACKEND_ERROR&#34;)
@@ -680,12 +680,16 @@ def update_schedule(self, schedule_id: str, request: UpdateScheduleRequest) -&gt
 </summary>
 <pre><code class="python">@dataclass
 class ScheduleEnd:
-    &#34;&#34;&#34;Bounds a recurring schedule by either a date or a fire count.&#34;&#34;&#34;
+    &#34;&#34;&#34;Bounds a recurring schedule by either a date or a fire count.
+
+    ``date`` takes one of two forms: ``2027-01-31``, or RFC 3339 with its zone, ``2027-01-31T09:00:00Z``.
+    &#34;&#34;&#34;
     type: str  # &#34;date&#34; | &#34;count&#34;
     date: Optional[str] = None
     count: Optional[int] = None</code></pre>
 </details>
-<div class="desc"><p>Bounds a recurring schedule by either a date or a fire count.</p></div>
+<div class="desc"><p>Bounds a recurring schedule by either a date or a fire count.</p>
+<p><code>date</code> takes one of two forms: <code>2027-01-31</code>, or RFC 3339 with its zone, <code>2027-01-31T09:00:00Z</code>.</p></div>
 <h3>Instance variables</h3>
 <dl>
 <dt id="scrapfly.schedule.ScheduleEnd.count"><code class="name">var <span class="ident">count</span> : int | None</code></dt>

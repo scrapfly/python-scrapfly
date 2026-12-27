@@ -720,7 +720,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
             except StopIteration as done:
                 return done.value
             except requests.RequestException as error:
-                # raise_for_status() prints the request URL, key included.
+                # raise_for_status() prints the request URL, with the key when it is in the query.
                 masked = without_key(error)
                 if masked is error:
                     raise
@@ -733,11 +733,14 @@ decode: answer it as a bad request, any sender can post one.</dd>
             except BaseException as error:
                 value, send = error, steps.throw
 
-    async def _perform(self, step: Call | Sleep) -&gt; Optional[requests.Response]:
+    async def _perform(self, step: Call | Sleep | Work) -&gt; Any:
         if isinstance(step, Sleep):
             await asyncio.sleep(step.seconds)
 
             return None
+
+        if isinstance(step, Work):
+            return await asyncio.to_thread(step.function, *step.args)
 
         for attempt in range(step.tries):
             try:
@@ -752,7 +755,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
                 await asyncio.sleep(retry_delay(attempt))
 
     async def _send(self, call: Call) -&gt; requests.Response:
-        options = call.options
+        options = authorized_options(call.url, call.options)
         # requests encodes the query, the body and the multipart exactly as ScrapflyClient sends them.
         # Session.request drops a header set to None, prepare() alone rejects it.
         prepared = requests.Request(
@@ -1384,6 +1387,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <li><code><a title="scrapfly.api.ScrapflyApi.extract" href="api.html#scrapfly.api.ScrapflyApi.extract">extract</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_artifact" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_artifact">get_crawl_artifact</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents">get_crawl_contents</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents_batch" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents_batch">get_crawl_contents_batch</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_status" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_status">get_crawl_status</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_urls" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_urls">get_crawl_urls</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_schedule" href="schedule.html#scrapfly.schedule.ScheduleClientMixin.get_schedule">get_schedule</a></code></li>
@@ -3368,122 +3372,7 @@ class ClassifyResult:
                 http_status_code=400
             )
 
-        if len(urls) &gt; 100:
-            raise ValueError(&#34;Maximum 100 URLs per batch request&#34;)
-
-        if not urls:
-            return {}
-
-        # Default to html if no formats specified
-        if formats is None:
-            formats = [&#39;html&#39;]
-
-        # Build URL with formats parameter
-        formats_str = &#39;,&#39;.join(formats)
-        url = f&#34;{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch&#34;
-        params = {
-            &#39;key&#39;: self._client.key,
-            &#39;formats&#39;: formats_str
-        }
-
-        # Prepare request body (newline-separated URLs)
-        body = &#39;\n&#39;.join(urls)
-
-        # Make request
-        import requests
-        response = requests.post(
-            url,
-            params=params,
-            data=body.encode(&#39;utf-8&#39;),
-            headers={&#39;Content-Type&#39;: &#39;text/plain&#39;},
-            verify=self._client.verify
-        )
-
-        if response.status_code != 200:
-            raise ScrapflyCrawlerError(
-                message=f&#34;Batch content request failed: {response.status_code}&#34;,
-                code=&#34;BATCH_REQUEST_FAILED&#34;,
-                http_status_code=response.status_code
-            )
-
-        # Parse multipart response
-        content_type = response.headers.get(&#39;Content-Type&#39;, &#39;&#39;)
-        if not content_type.startswith(&#39;multipart/related&#39;):
-            raise ScrapflyCrawlerError(
-                message=f&#34;Unexpected content type: {content_type}&#34;,
-                code=&#34;INVALID_RESPONSE&#34;,
-                http_status_code=500
-            )
-
-        # Extract boundary from Content-Type header
-        boundary = None
-        for part in content_type.split(&#39;;&#39;):
-            part = part.strip()
-            if part.startswith(&#39;boundary=&#39;):
-                boundary = part.split(&#39;=&#39;, 1)[1]
-                break
-
-        if not boundary:
-            raise ScrapflyCrawlerError(
-                message=&#34;No boundary found in multipart response&#34;,
-                code=&#34;INVALID_RESPONSE&#34;,
-                http_status_code=500
-            )
-
-        # Parse multipart message
-        # Prepend Content-Type header to make it a valid email message for the parser
-        message_bytes = f&#34;Content-Type: {content_type}\r\n\r\n&#34;.encode(&#39;utf-8&#39;) + response.content
-        parser = BytesParser(policy=default)
-        message = parser.parsebytes(message_bytes)
-
-        # Extract content from each part
-        result = {}
-
-        for part in message.walk():
-            # Skip the container itself
-            if part.get_content_maintype() == &#39;multipart&#39;:
-                continue
-
-            # Get the URL from Content-Location header
-            content_location = part.get(&#39;Content-Location&#39;)
-            if not content_location:
-                continue
-
-            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
-            explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
-            part_content_type = part.get_content_type()
-            format_type = explicit_format or None
-
-            if not format_type:
-                # Map MIME types to format names
-                if &#39;markdown&#39; in part_content_type:
-                    format_type = &#39;markdown&#39;
-                elif &#39;plain&#39; in part_content_type:
-                    if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
-                        format_type = &#39;axtree&#39;
-                    else:
-                        format_type = &#39;text&#39;
-                elif &#39;html&#39; in part_content_type:
-                    format_type = &#39;html&#39;
-                elif &#39;json&#39; in part_content_type:
-                    format_type = &#39;json&#39;
-
-            if not format_type:
-                continue
-
-            # Get content
-            content = part.get_content()
-            if isinstance(content, bytes):
-                content = content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;)
-
-            # Initialize URL dict if needed
-            if content_location not in result:
-                result[content_location] = {}
-
-            # Store content
-            result[content_location][format_type] = content
-
-        return result
+        return self._client.get_crawl_contents_batch(self._uuid, urls, formats=formats)
 
     def stats(self) -&gt; Dict[str, Any]:
         &#34;&#34;&#34;
@@ -4173,122 +4062,7 @@ if crawl.read('https://web-scraping.dev/missing') is None:
             http_status_code=400
         )
 
-    if len(urls) &gt; 100:
-        raise ValueError(&#34;Maximum 100 URLs per batch request&#34;)
-
-    if not urls:
-        return {}
-
-    # Default to html if no formats specified
-    if formats is None:
-        formats = [&#39;html&#39;]
-
-    # Build URL with formats parameter
-    formats_str = &#39;,&#39;.join(formats)
-    url = f&#34;{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch&#34;
-    params = {
-        &#39;key&#39;: self._client.key,
-        &#39;formats&#39;: formats_str
-    }
-
-    # Prepare request body (newline-separated URLs)
-    body = &#39;\n&#39;.join(urls)
-
-    # Make request
-    import requests
-    response = requests.post(
-        url,
-        params=params,
-        data=body.encode(&#39;utf-8&#39;),
-        headers={&#39;Content-Type&#39;: &#39;text/plain&#39;},
-        verify=self._client.verify
-    )
-
-    if response.status_code != 200:
-        raise ScrapflyCrawlerError(
-            message=f&#34;Batch content request failed: {response.status_code}&#34;,
-            code=&#34;BATCH_REQUEST_FAILED&#34;,
-            http_status_code=response.status_code
-        )
-
-    # Parse multipart response
-    content_type = response.headers.get(&#39;Content-Type&#39;, &#39;&#39;)
-    if not content_type.startswith(&#39;multipart/related&#39;):
-        raise ScrapflyCrawlerError(
-            message=f&#34;Unexpected content type: {content_type}&#34;,
-            code=&#34;INVALID_RESPONSE&#34;,
-            http_status_code=500
-        )
-
-    # Extract boundary from Content-Type header
-    boundary = None
-    for part in content_type.split(&#39;;&#39;):
-        part = part.strip()
-        if part.startswith(&#39;boundary=&#39;):
-            boundary = part.split(&#39;=&#39;, 1)[1]
-            break
-
-    if not boundary:
-        raise ScrapflyCrawlerError(
-            message=&#34;No boundary found in multipart response&#34;,
-            code=&#34;INVALID_RESPONSE&#34;,
-            http_status_code=500
-        )
-
-    # Parse multipart message
-    # Prepend Content-Type header to make it a valid email message for the parser
-    message_bytes = f&#34;Content-Type: {content_type}\r\n\r\n&#34;.encode(&#39;utf-8&#39;) + response.content
-    parser = BytesParser(policy=default)
-    message = parser.parsebytes(message_bytes)
-
-    # Extract content from each part
-    result = {}
-
-    for part in message.walk():
-        # Skip the container itself
-        if part.get_content_maintype() == &#39;multipart&#39;:
-            continue
-
-        # Get the URL from Content-Location header
-        content_location = part.get(&#39;Content-Location&#39;)
-        if not content_location:
-            continue
-
-        # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
-        explicit_format = (part.get(&#39;X-Scrapfly-Content-Format&#39;) or &#39;&#39;).strip().lower()
-        part_content_type = part.get_content_type()
-        format_type = explicit_format or None
-
-        if not format_type:
-            # Map MIME types to format names
-            if &#39;markdown&#39; in part_content_type:
-                format_type = &#39;markdown&#39;
-            elif &#39;plain&#39; in part_content_type:
-                if len(formats) == 1 and str(formats[0]).lower() == &#39;axtree&#39;:
-                    format_type = &#39;axtree&#39;
-                else:
-                    format_type = &#39;text&#39;
-            elif &#39;html&#39; in part_content_type:
-                format_type = &#39;html&#39;
-            elif &#39;json&#39; in part_content_type:
-                format_type = &#39;json&#39;
-
-        if not format_type:
-            continue
-
-        # Get content
-        content = part.get_content()
-        if isinstance(content, bytes):
-            content = content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;)
-
-        # Initialize URL dict if needed
-        if content_location not in result:
-            result[content_location] = {}
-
-        # Store content
-        result[content_location][format_type] = content
-
-    return result</code></pre>
+    return self._client.get_crawl_contents_batch(self._uuid, urls, formats=formats)</code></pre>
 </details>
 <div class="desc"><p>Retrieve content for multiple URLs in a single batch request</p>
 <p>This is more efficient than calling read() multiple times as it retrieves
@@ -10953,6 +10727,14 @@ def create(api_response: &#39;ScrapeApiResponse&#39;):
         if not response.ok and &#39;error_id&#39; not in self.result:
             self.result = error_without_envelope(response)
 
+        # Neither is a 201 that names no job.
+        if response.status_code == 201 and not self.job_uuid:
+            self.result = FrozenDict({
+                &#39;http_code&#39;: 201,
+                &#39;reason&#39;: response.reason or &#39;&#39;,
+                &#39;message&#39;: &#39;The API answered 201 without a job_uuid&#39;,
+            })
+
     @property
     def extraction_result(self) -&gt; Optional[Dict]:
         extraction_result = self.result.get(&#39;result&#39;, None)
@@ -10962,26 +10744,31 @@ def create(api_response: &#39;ScrapeApiResponse&#39;):
             return extraction_result
 
     @property
-    def data(self) -&gt; Union[Dict, List, str]:  # depends on the LLM prompt
+    def job_uuid(self) -&gt; Optional[str]:
+        &#34;&#34;&#34;The job of an extraction with a webhook: the data is delivered to the webhook, and `data` is None.&#34;&#34;&#34;
+        answer = self.result.get(&#39;result&#39;)
+        if self.status_code != 201 or not isinstance(answer, dict):
+            return None
+
+        return answer.get(&#39;job_uuid&#39;)
+
+    @property
+    def data(self) -&gt; Optional[Union[Dict, List, str]]:  # depends on the LLM prompt
         if self.error is None:
-            return self.extraction_result[&#39;data&#39;]
+            return None if self.status_code == 201 else self.extraction_result[&#39;data&#39;]
 
         return None
 
     @property
     def content_type(self) -&gt; Optional[str]:
         if self.error is None:
-            return self.extraction_result[&#39;content_type&#39;]
+            return None if self.status_code == 201 else self.extraction_result[&#39;content_type&#39;]
 
         return None
 
     @property
     def extraction_success(self) -&gt; bool:
-        extraction_result = self.extraction_result
-        if extraction_result is None or extraction_result[&#39;data&#39;] is None:
-            return False
-
-        return True
+        return self.data is not None
 
     @property
     def error(self) -&gt; Optional[Dict]:
@@ -11004,7 +10791,13 @@ def create(api_response: &#39;ScrapeApiResponse&#39;):
 
     def raise_for_result(self, raise_on_upstream_error=True, error_class=ExtractionAPIError):
         super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
-        raise_for_an_error_without_envelope(self, error_class)</code></pre>
+        raise_for_an_error_without_envelope(self, error_class)
+
+        if self.status_code == 201 and not self.job_uuid:
+            args = api_error_args(self.result, http_status_code=201)
+            args.update(request=self.request, response=self.response, api_response=self)
+
+            raise error_class(**args)</code></pre>
 </details>
 <div class="desc"></div>
 <h3>Ancestors</h3>
@@ -11022,22 +10815,22 @@ def create(api_response: &#39;ScrapeApiResponse&#39;):
 <pre><code class="python">@property
 def content_type(self) -&gt; Optional[str]:
     if self.error is None:
-        return self.extraction_result[&#39;content_type&#39;]
+        return None if self.status_code == 201 else self.extraction_result[&#39;content_type&#39;]
 
     return None</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
-<dt id="scrapfly.ExtractionApiResponse.data"><code class="name">prop <span class="ident">data</span> : Dict | List | str</code></dt>
+<dt id="scrapfly.ExtractionApiResponse.data"><code class="name">prop <span class="ident">data</span> : Dict | List | str | None</code></dt>
 <dd>
 <details class="source">
 <summary>
 <span>Expand source code</span>
 </summary>
 <pre><code class="python">@property
-def data(self) -&gt; Union[Dict, List, str]:  # depends on the LLM prompt
+def data(self) -&gt; Optional[Union[Dict, List, str]]:  # depends on the LLM prompt
     if self.error is None:
-        return self.extraction_result[&#39;data&#39;]
+        return None if self.status_code == 201 else self.extraction_result[&#39;data&#39;]
 
     return None</code></pre>
 </details>
@@ -11082,13 +10875,26 @@ def extraction_result(self) -&gt; Optional[Dict]:
 </summary>
 <pre><code class="python">@property
 def extraction_success(self) -&gt; bool:
-    extraction_result = self.extraction_result
-    if extraction_result is None or extraction_result[&#39;data&#39;] is None:
-        return False
-
-    return True</code></pre>
+    return self.data is not None</code></pre>
 </details>
 <div class="desc"></div>
+</dd>
+<dt id="scrapfly.ExtractionApiResponse.job_uuid"><code class="name">prop <span class="ident">job_uuid</span> : str | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def job_uuid(self) -&gt; Optional[str]:
+    &#34;&#34;&#34;The job of an extraction with a webhook: the data is delivered to the webhook, and `data` is None.&#34;&#34;&#34;
+    answer = self.result.get(&#39;result&#39;)
+    if self.status_code != 201 or not isinstance(answer, dict):
+        return None
+
+    return answer.get(&#39;job_uuid&#39;)</code></pre>
+</details>
+<div class="desc"><p>The job of an extraction with a webhook: the data is delivered to the webhook, and <code>data</code> is None.</p></div>
 </dd>
 </dl>
 <h3>Methods</h3>
@@ -11119,7 +10925,13 @@ def extraction_success(self) -&gt; bool:
 </summary>
 <pre><code class="python">def raise_for_result(self, raise_on_upstream_error=True, error_class=ExtractionAPIError):
     super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
-    raise_for_an_error_without_envelope(self, error_class)</code></pre>
+    raise_for_an_error_without_envelope(self, error_class)
+
+    if self.status_code == 201 and not self.job_uuid:
+        args = api_error_args(self.result, http_status_code=201)
+        args.update(request=self.request, response=self.response, api_response=self)
+
+        raise error_class(**args)</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -12768,6 +12580,16 @@ attributes &ndash; see the documentation for details.</p></div>
 
         return content
 
+    @staticmethod
+    def payload(response: Response) -&gt; Any:
+        &#34;&#34;&#34;The data of a JSON or msgpack answer, its dates left as text.&#34;&#34;&#34;
+        if &#39;application/msgpack&#39; in response.headers.get(&#39;content-type&#39;, &#39;&#39;):
+            import msgpack
+
+            return msgpack.loads(response.content, strict_map_key=False)
+
+        return response.json()
+
     def __call__(self, content: bytes, content_type: str) -&gt; Union[str, Dict]:
         content_loader = None
 
@@ -12841,6 +12663,29 @@ their corresponding <code>float</code> values, which is outside the JSON spec.</
 <dt id="scrapfly.ResponseBodyHandler.SUPPORTED_CONTENT_TYPES"><code class="name">var <span class="ident">SUPPORTED_CONTENT_TYPES</span></code></dt>
 <dd>
 <div class="desc"></div>
+</dd>
+</dl>
+<h3>Static methods</h3>
+<dl>
+<dt id="scrapfly.ResponseBodyHandler.payload"><code class="name flex">
+<span>def <span class="ident">payload</span></span>(<span>response: requests.models.Response) ‑> Any</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@staticmethod
+def payload(response: Response) -&gt; Any:
+    &#34;&#34;&#34;The data of a JSON or msgpack answer, its dates left as text.&#34;&#34;&#34;
+    if &#39;application/msgpack&#39; in response.headers.get(&#39;content-type&#39;, &#39;&#39;):
+        import msgpack
+
+        return msgpack.loads(response.content, strict_map_key=False)
+
+    return response.json()</code></pre>
+</details>
+<div class="desc"><p>The data of a JSON or msgpack answer, its dates left as text.</p></div>
 </dd>
 </dl>
 <h3>Methods</h3>
@@ -12986,12 +12831,16 @@ so callers can branch on it without parsing the message string.</p></div>
 </summary>
 <pre><code class="python">@dataclass
 class ScheduleEnd:
-    &#34;&#34;&#34;Bounds a recurring schedule by either a date or a fire count.&#34;&#34;&#34;
+    &#34;&#34;&#34;Bounds a recurring schedule by either a date or a fire count.
+
+    ``date`` takes one of two forms: ``2027-01-31``, or RFC 3339 with its zone, ``2027-01-31T09:00:00Z``.
+    &#34;&#34;&#34;
     type: str  # &#34;date&#34; | &#34;count&#34;
     date: Optional[str] = None
     count: Optional[int] = None</code></pre>
 </details>
-<div class="desc"><p>Bounds a recurring schedule by either a date or a fire count.</p></div>
+<div class="desc"><p>Bounds a recurring schedule by either a date or a fire count.</p>
+<p><code>date</code> takes one of two forms: <code>2027-01-31</code>, or RFC 3339 with its zone, <code>2027-01-31T09:00:00Z</code>.</p></div>
 <h3>Instance variables</h3>
 <dl>
 <dt id="scrapfly.ScheduleEnd.count"><code class="name">var <span class="ident">count</span> : int | None</code></dt>
@@ -15252,12 +15101,17 @@ Useful for JSON-serialization or other external storage.</p></div>
     def _init_transport(self):
         self.async_executor = ThreadPoolExecutor()
         self.http_session = None
+        # The session open() made, and the one the requests go through.
+        self._own_session: Optional[Session] = None
+        self._sending_session: Optional[Session] = None
 
         if self.debug is True:
             http.client.HTTPConnection.debuglevel = 5
 
     @cached_property
     def _http_handler(self):
+        self._sending_session = self.http_session
+
         return partial(self.http_session.request if self.http_session else requests.request)
 
     @property
@@ -15295,7 +15149,7 @@ Useful for JSON-serialization or other external storage.</p></div>
             except StopIteration as done:
                 return done.value
             except requests.RequestException as error:
-                # raise_for_status() prints the request URL, key included.
+                # raise_for_status() prints the request URL, with the key when it is in the query.
                 masked = without_key(error)
                 if masked is error:
                     raise
@@ -15308,15 +15162,53 @@ Useful for JSON-serialization or other external storage.</p></div>
             except BaseException as error:
                 value, send = error, steps.throw
 
-    def _perform(self, step: Call | Sleep) -&gt; Optional[Response]:
+    def _is_session_changed(self) -&gt; bool:
+        &#34;&#34;&#34;Whether the requests go through a session that may send an Authorization of the caller&#39;s own.&#34;&#34;&#34;
+        session = self._sending_session
+
+        if session is None:
+            return False
+
+        if session is not self._own_session or session.auth is not None:
+            return True
+
+        if &#39;authorization&#39; in CaseInsensitiveDict(session.headers):
+            return True
+
+        for adapter in session.adapters.values():
+            if type(adapter) is not HTTPAdapter:
+                return True
+
+        return False
+
+    def _request_options(self, call: Call) -&gt; Dict[str, Any]:
+        &#34;&#34;&#34;The options `call` is sent with: its key in a header, or in the query of a session the caller changed.&#34;&#34;&#34;
+        if self._is_session_changed():
+            return call.options
+
+        options = authorized_options(call.url, call.options, netrc=True)
+
+        if options is not call.options and self._sending_session is not None:
+            # requests leaves out a param set to None: the session&#39;s own key.
+            options[&#39;params&#39;][&#39;key&#39;] = None
+
+        return options
+
+    def _perform(self, step: Call | Sleep | Work) -&gt; Any:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
 
             return None
 
+        if isinstance(step, Work):
+            return step.function(*step.args)
+
+        handler = self._http_handler
+        options = self._request_options(step)
+
         for attempt in range(step.tries):
             try:
-                return self._http_handler(method=step.method, url=step.url, **step.options)
+                return handler(method=step.method, url=step.url, **options)
             except (*NetworkError, requests.RequestException) as error:
                 retries = isinstance(error, NetworkError) and attempt + 1 &lt; step.tries
 
@@ -15331,7 +15223,7 @@ Useful for JSON-serialization or other external storage.</p></div>
                 if masked is error:
                     raise
 
-                # The chained urllib3 errors print the key too.
+                # The chained urllib3 errors print that URL too.
                 raise masked from None
 
     # The private methods of the client before ScrapflyApi, still called by the Scrapy downloader and subclasses.
@@ -15367,6 +15259,9 @@ Useful for JSON-serialization or other external storage.</p></div>
             self.http_session.headers[&#39;accept-encoding&#39;] = self.body_handler.content_encoding
             self.http_session.headers[&#39;accept&#39;] = self.body_handler.accept
             self.http_session.headers[&#39;user-agent&#39;] = self.ua
+            # Once a request is sent, the handler keeps the session it went through.
+            if self._sending_session is None:
+                self._own_session = self.http_session
 
     def close(self):
         if self.http_session is not None:
@@ -15956,7 +15851,10 @@ def list_screenshot_schedules(self, *, status: Optional[str] = None) -&gt; Steps
         self.http_session.params[&#39;key&#39;] = self.key
         self.http_session.headers[&#39;accept-encoding&#39;] = self.body_handler.content_encoding
         self.http_session.headers[&#39;accept&#39;] = self.body_handler.accept
-        self.http_session.headers[&#39;user-agent&#39;] = self.ua</code></pre>
+        self.http_session.headers[&#39;user-agent&#39;] = self.ua
+        # Once a request is sent, the handler keeps the session it went through.
+        if self._sending_session is None:
+            self._own_session = self.http_session</code></pre>
 </details>
 <div class="desc"></div>
 </dd>
@@ -16085,6 +15983,7 @@ def resume_schedule(self, schedule_id: str) -&gt; Steps[Schedule]:
 <li><code><a title="scrapfly.api.ScrapflyApi.extract" href="api.html#scrapfly.api.ScrapflyApi.extract">extract</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_artifact" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_artifact">get_crawl_artifact</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents">get_crawl_contents</a></code></li>
+<li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_contents_batch" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_contents_batch">get_crawl_contents_batch</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_status" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_status">get_crawl_status</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_crawl_urls" href="api.html#scrapfly.api.ScrapflyApi.get_crawl_urls">get_crawl_urls</a></code></li>
 <li><code><a title="scrapfly.api.ScrapflyApi.get_schedule" href="schedule.html#scrapfly.schedule.ScheduleClientMixin.get_schedule">get_schedule</a></code></li>
@@ -18278,6 +18177,7 @@ HTTP transaction or metadata.</p></div>
 <li><code><a title="scrapfly.ExtractionApiResponse.extraction_result" href="#scrapfly.ExtractionApiResponse.extraction_result">extraction_result</a></code></li>
 <li><code><a title="scrapfly.ExtractionApiResponse.extraction_success" href="#scrapfly.ExtractionApiResponse.extraction_success">extraction_success</a></code></li>
 <li><code><a title="scrapfly.ExtractionApiResponse.handle_api_result" href="#scrapfly.ExtractionApiResponse.handle_api_result">handle_api_result</a></code></li>
+<li><code><a title="scrapfly.ExtractionApiResponse.job_uuid" href="#scrapfly.ExtractionApiResponse.job_uuid">job_uuid</a></code></li>
 <li><code><a title="scrapfly.ExtractionApiResponse.raise_for_result" href="#scrapfly.ExtractionApiResponse.raise_for_result">raise_for_result</a></code></li>
 </ul>
 </li>
@@ -18383,6 +18283,7 @@ HTTP transaction or metadata.</p></div>
 <li><code><a title="scrapfly.ResponseBodyHandler.JSONDateTimeDecoder" href="#scrapfly.ResponseBodyHandler.JSONDateTimeDecoder">JSONDateTimeDecoder</a></code></li>
 <li><code><a title="scrapfly.ResponseBodyHandler.SUPPORTED_COMPRESSION" href="#scrapfly.ResponseBodyHandler.SUPPORTED_COMPRESSION">SUPPORTED_COMPRESSION</a></code></li>
 <li><code><a title="scrapfly.ResponseBodyHandler.SUPPORTED_CONTENT_TYPES" href="#scrapfly.ResponseBodyHandler.SUPPORTED_CONTENT_TYPES">SUPPORTED_CONTENT_TYPES</a></code></li>
+<li><code><a title="scrapfly.ResponseBodyHandler.payload" href="#scrapfly.ResponseBodyHandler.payload">payload</a></code></li>
 <li><code><a title="scrapfly.ResponseBodyHandler.read" href="#scrapfly.ResponseBodyHandler.read">read</a></code></li>
 <li><code><a title="scrapfly.ResponseBodyHandler.support" href="#scrapfly.ResponseBodyHandler.support">support</a></code></li>
 <li><code><a title="scrapfly.ResponseBodyHandler.verify" href="#scrapfly.ResponseBodyHandler.verify">verify</a></code></li>
