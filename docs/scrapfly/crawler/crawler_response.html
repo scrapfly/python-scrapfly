@@ -3026,10 +3026,9 @@ downstream code can disambiguate mixed buffers.</dd>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -3108,10 +3107,9 @@ downstream code can disambiguate mixed buffers.</dd>
 <p>The server returns a streaming <code>text/plain</code> body with one record per
 line. This class parses that stream into a materialised <code>List</code> of
 :class:<code><a title="scrapfly.crawler.crawler_response.CrawlerUrlEntry" href="#scrapfly.crawler.crawler_response.CrawlerUrlEntry">CrawlerUrlEntry</a></code> records for caller convenience.</p>
-<p>Pagination: the wire protocol carries no global <code>total</code>, and the API
-forwards only the status filter to the crawler, so <code>page</code> and
-<code>per_page</code> are echoes of the caller's request parameters over a body
-that already holds the whole server-side page.</p>
+<p>Pagination: the wire protocol carries no global <code>total</code>. <code>page</code> and
+<code>per_page</code> are those of the request, and a page with fewer URLs than
+<code>per_page</code> is the last one.</p>
 <dl>
 <dt>Attributes</dt>
 <dt>-----=</dt>
@@ -3167,10 +3165,9 @@ so every parsed record gets the right status tag.</li>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -3261,10 +3258,9 @@ so every parsed record gets the right status tag.</li>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -3355,10 +3351,9 @@ so every parsed record gets the right status tag.</li>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page

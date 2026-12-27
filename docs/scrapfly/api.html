@@ -1674,28 +1674,31 @@ whatever charset the Content-Type names or omits.</p></div>
     def get_crawl_contents(
         self,
         uuid: str,
-        format: ContentFormat = &#39;html&#39;
+        format: ContentFormat = &#39;html&#39;,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None
     ) -&gt; Steps[Dict[str, Any]]:
         &#34;&#34;&#34;
-        Get crawl contents in a specific format
+        Get a page of crawl contents
 
-        Retrieves extracted content from crawled pages in the format(s) specified
-        in your crawl configuration (via content_formats parameter).
+        Every format the crawl kept is returned for each URL. A URL without content
+        is left out after the page is cut: a short or empty page is not the last one.
+        Add ``limit`` to ``offset`` until it reaches the crawl&#39;s ``state.urls_visited``.
 
         :param uuid: Crawler job UUID
         :param format: Content format - &#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;,
-                      &#39;extracted_data&#39;, &#39;page_metadata&#39;
-        :return: Dictionary with format {&#34;contents&#34;: {url: content, ...}, &#34;links&#34;: {...}}
+                      &#39;extracted_data&#39;, &#39;page_metadata&#39;. The other formats are returned too
+        :param limit: URLs in the page, 50 at most, 10 when it is None
+        :param offset: URLs to skip, none when it is None
+        :return: Dictionary with format {&#34;contents&#34;: {url: {format: content, ...}, ...}, &#34;links&#34;: {...}}
 
         Example:
             ```python
-            # Get all content in markdown format
-            result = client.get_crawl_contents(uuid, format=&#39;markdown&#39;)
-            contents = result[&#39;contents&#39;]
+            result = client.get_crawl_contents(uuid, format=&#39;markdown&#39;, limit=50)
 
-            # Access specific URL
-            for url, content in contents.items():
-                print(f&#34;{url}: {len(content)} chars&#34;)
+            for url, content in result[&#39;contents&#39;].items():
+                if &#39;markdown&#39; in content:
+                    print(f&#34;{url}: {len(content[&#39;markdown&#39;])} chars&#34;)
             ```
         &#34;&#34;&#34;
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
@@ -1704,6 +1707,12 @@ whatever charset the Content-Type names or omits.</p></div>
             &#39;key&#39;: self.key,
             &#39;format&#39;: format
         }
+
+        if limit is not None:
+            params[&#39;limit&#39;] = limit
+
+        if offset is not None:
+            params[&#39;offset&#39;] = offset
 
         response = yield Call(tries=5, 
             method=&#39;GET&#39;,
@@ -1825,7 +1834,11 @@ whatever charset the Content-Type names or omits.</p></div>
                 continue
 
             # Get the URL from Content-Location header
-            content_location = part.get(&#39;Content-Location&#39;)
+            content_location = None
+            for name, value in part.raw_items():
+                if name.lower() == &#39;content-location&#39;:
+                    content_location = value.encode(&#39;ascii&#39;, &#39;surrogateescape&#39;).decode(&#39;utf-8&#39;, &#39;replace&#39;).strip()
+
             if not content_location:
                 continue
 
@@ -1879,16 +1892,14 @@ whatever charset the Content-Type names or omits.</p></div>
         &#39;skipped&#39;. JSON is not offered on the success path, the endpoint being
         sized for millions of records per job.
 
-        ``page`` and ``per_page`` are sent for parity with the other SDKs and
-        echoed on the response, but the API forwards only the status filter to
-        the crawler, so one call answers with the whole server-side page.
+        A page with fewer URLs than ``per_page`` is the last one.
 
         :param uuid: Crawler job UUID
         :param status: URL status filter - &#39;visited&#39;, &#39;pending&#39;, &#39;failed&#39;,
                        &#39;skipped&#39;. None leaves the server default (&#39;visited&#39;).
         :param page: 1-based page number
-        :param per_page: Page size
-        :return: CrawlerUrlsResponse with the parsed entries and the echoed pagination
+        :param per_page: Page size, 1000 at most
+        :return: CrawlerUrlsResponse with the parsed entries of the page
 
         Example:
             ```python
@@ -6025,7 +6036,7 @@ artifact.save('crawl.warc.gz')
 </code></pre></div>
 </dd>
 <dt id="scrapfly.api.ScrapflyApi.get_crawl_contents"><code class="name flex">
-<span>def <span class="ident">get_crawl_contents</span></span>(<span>self,<br>uuid: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html') ‑> Steps[typing.Dict[str, typing.Any]]</span>
+<span>def <span class="ident">get_crawl_contents</span></span>(<span>self,<br>uuid: str,<br>format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html',<br>limit: int | None = None,<br>offset: int | None = None) ‑> Steps[typing.Dict[str, typing.Any]]</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -6036,28 +6047,31 @@ artifact.save('crawl.warc.gz')
 def get_crawl_contents(
     self,
     uuid: str,
-    format: ContentFormat = &#39;html&#39;
+    format: ContentFormat = &#39;html&#39;,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None
 ) -&gt; Steps[Dict[str, Any]]:
     &#34;&#34;&#34;
-    Get crawl contents in a specific format
+    Get a page of crawl contents
 
-    Retrieves extracted content from crawled pages in the format(s) specified
-    in your crawl configuration (via content_formats parameter).
+    Every format the crawl kept is returned for each URL. A URL without content
+    is left out after the page is cut: a short or empty page is not the last one.
+    Add ``limit`` to ``offset`` until it reaches the crawl&#39;s ``state.urls_visited``.
 
     :param uuid: Crawler job UUID
     :param format: Content format - &#39;html&#39;, &#39;clean_html&#39;, &#39;markdown&#39;, &#39;axtree&#39;, &#39;json&#39;, &#39;text&#39;,
-                  &#39;extracted_data&#39;, &#39;page_metadata&#39;
-    :return: Dictionary with format {&#34;contents&#34;: {url: content, ...}, &#34;links&#34;: {...}}
+                  &#39;extracted_data&#39;, &#39;page_metadata&#39;. The other formats are returned too
+    :param limit: URLs in the page, 50 at most, 10 when it is None
+    :param offset: URLs to skip, none when it is None
+    :return: Dictionary with format {&#34;contents&#34;: {url: {format: content, ...}, ...}, &#34;links&#34;: {...}}
 
     Example:
         ```python
-        # Get all content in markdown format
-        result = client.get_crawl_contents(uuid, format=&#39;markdown&#39;)
-        contents = result[&#39;contents&#39;]
+        result = client.get_crawl_contents(uuid, format=&#39;markdown&#39;, limit=50)
 
-        # Access specific URL
-        for url, content in contents.items():
-            print(f&#34;{url}: {len(content)} chars&#34;)
+        for url, content in result[&#39;contents&#39;].items():
+            if &#39;markdown&#39; in content:
+                print(f&#34;{url}: {len(content[&#39;markdown&#39;])} chars&#34;)
         ```
     &#34;&#34;&#34;
     timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
@@ -6066,6 +6080,12 @@ def get_crawl_contents(
         &#39;key&#39;: self.key,
         &#39;format&#39;: format
     }
+
+    if limit is not None:
+        params[&#39;limit&#39;] = limit
+
+    if offset is not None:
+        params[&#39;offset&#39;] = offset
 
     response = yield Call(tries=5, 
         method=&#39;GET&#39;,
@@ -6081,22 +6101,23 @@ def get_crawl_contents(
 
     return self.body_handler.payload(response)</code></pre>
 </details>
-<div class="desc"><p>Get crawl contents in a specific format</p>
-<p>Retrieves extracted content from crawled pages in the format(s) specified
-in your crawl configuration (via content_formats parameter).</p>
+<div class="desc"><p>Get a page of crawl contents</p>
+<p>Every format the crawl kept is returned for each URL. A URL without content
+is left out after the page is cut: a short or empty page is not the last one.
+Add <code>limit</code> to <code>offset</code> until it reaches the crawl's <code>state.urls_visited</code>.</p>
 <p>:param uuid: Crawler job UUID
 :param format: Content format - 'html', 'clean_html', 'markdown', 'axtree', 'json', 'text',
-'extracted_data', 'page_metadata'
-:return: Dictionary with format {"contents": {url: content, &hellip;}, "links": {&hellip;}}</p>
+'extracted_data', 'page_metadata'. The other formats are returned too
+:param limit: URLs in the page, 50 at most, 10 when it is None
+:param offset: URLs to skip, none when it is None
+:return: Dictionary with format {"contents": {url: {format: content, &hellip;}, &hellip;}, "links": {&hellip;}}</p>
 <p>Example
 -----=</p>
-<pre><code class="language-python"># Get all content in markdown format
-result = client.get_crawl_contents(uuid, format='markdown')
-contents = result['contents']
+<pre><code class="language-python">result = client.get_crawl_contents(uuid, format='markdown', limit=50)
 
-# Access specific URL
-for url, content in contents.items():
-    print(f&quot;{url}: {len(content)} chars&quot;)
+for url, content in result['contents'].items():
+    if 'markdown' in content:
+        print(f&quot;{url}: {len(content['markdown'])} chars&quot;)
 </code></pre></div>
 </dd>
 <dt id="scrapfly.api.ScrapflyApi.get_crawl_contents_batch"><code class="name flex">
@@ -6264,16 +6285,14 @@ def get_crawl_urls(
     &#39;skipped&#39;. JSON is not offered on the success path, the endpoint being
     sized for millions of records per job.
 
-    ``page`` and ``per_page`` are sent for parity with the other SDKs and
-    echoed on the response, but the API forwards only the status filter to
-    the crawler, so one call answers with the whole server-side page.
+    A page with fewer URLs than ``per_page`` is the last one.
 
     :param uuid: Crawler job UUID
     :param status: URL status filter - &#39;visited&#39;, &#39;pending&#39;, &#39;failed&#39;,
                    &#39;skipped&#39;. None leaves the server default (&#39;visited&#39;).
     :param page: 1-based page number
-    :param per_page: Page size
-    :return: CrawlerUrlsResponse with the parsed entries and the echoed pagination
+    :param per_page: Page size, 1000 at most
+    :return: CrawlerUrlsResponse with the parsed entries of the page
 
     Example:
         ```python
@@ -6336,15 +6355,13 @@ def get_crawl_urls(
 the URL alone for 'visited' / 'pending', <code>url,reason</code> for 'failed' /
 'skipped'. JSON is not offered on the success path, the endpoint being
 sized for millions of records per job.</p>
-<p><code>page</code> and <code>per_page</code> are sent for parity with the other SDKs and
-echoed on the response, but the API forwards only the status filter to
-the crawler, so one call answers with the whole server-side page.</p>
+<p>A page with fewer URLs than <code>per_page</code> is the last one.</p>
 <p>:param uuid: Crawler job UUID
 :param status: URL status filter - 'visited', 'pending', 'failed',
 'skipped'. None leaves the server default ('visited').
 :param page: 1-based page number
-:param per_page: Page size
-:return: CrawlerUrlsResponse with the parsed entries and the echoed pagination</p>
+:param per_page: Page size, 1000 at most
+:return: CrawlerUrlsResponse with the parsed entries of the page</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python">urls = client.get_crawl_urls(uuid, status='failed')

@@ -518,6 +518,23 @@ class WarcRecord:
     status_code: Optional[int]  # HTTP status code (for response records)
     warc_headers: Dict[str, str]  # WARC-specific headers
 
+    @property
+    def duration(self) -&gt; Optional[float]:
+        &#34;&#34;&#34;The duration of the scrape in seconds&#34;&#34;&#34;
+        duration = (self.warc_headers or {}).get(&#39;WARC-Scrape-Duration&#39;)
+
+        return float(duration) if duration else None
+
+    @property
+    def log_id(self) -&gt; Optional[str]:
+        &#34;&#34;&#34;The log ID of the scrape&#34;&#34;&#34;
+        return (self.warc_headers or {}).get(&#39;WARC-Scrape-Log-Id&#39;)
+
+    @property
+    def country(self) -&gt; Optional[str]:
+        &#34;&#34;&#34;The proxy country of the scrape&#34;&#34;&#34;
+        return (self.warc_headers or {}).get(&#39;WARC-Scrape-Country&#39;)
+
     def __repr__(self):
         return f&#34;WarcRecord(type={self.record_type}, url={self.url}, status={self.status_code})&#34;</code></pre>
 </details>
@@ -530,9 +547,50 @@ HTTP transaction or metadata.</p></div>
 <dd>
 <div class="desc"></div>
 </dd>
+<dt id="scrapfly.crawler.warc_utils.WarcRecord.country"><code class="name">prop <span class="ident">country</span> : str | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def country(self) -&gt; Optional[str]:
+    &#34;&#34;&#34;The proxy country of the scrape&#34;&#34;&#34;
+    return (self.warc_headers or {}).get(&#39;WARC-Scrape-Country&#39;)</code></pre>
+</details>
+<div class="desc"><p>The proxy country of the scrape</p></div>
+</dd>
+<dt id="scrapfly.crawler.warc_utils.WarcRecord.duration"><code class="name">prop <span class="ident">duration</span> : float | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def duration(self) -&gt; Optional[float]:
+    &#34;&#34;&#34;The duration of the scrape in seconds&#34;&#34;&#34;
+    duration = (self.warc_headers or {}).get(&#39;WARC-Scrape-Duration&#39;)
+
+    return float(duration) if duration else None</code></pre>
+</details>
+<div class="desc"><p>The duration of the scrape in seconds</p></div>
+</dd>
 <dt id="scrapfly.crawler.warc_utils.WarcRecord.headers"><code class="name">var <span class="ident">headers</span> : Dict[str, str]</code></dt>
 <dd>
 <div class="desc"></div>
+</dd>
+<dt id="scrapfly.crawler.warc_utils.WarcRecord.log_id"><code class="name">prop <span class="ident">log_id</span> : str | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def log_id(self) -&gt; Optional[str]:
+    &#34;&#34;&#34;The log ID of the scrape&#34;&#34;&#34;
+    return (self.warc_headers or {}).get(&#39;WARC-Scrape-Log-Id&#39;)</code></pre>
+</details>
+<div class="desc"><p>The log ID of the scrape</p></div>
 </dd>
 <dt id="scrapfly.crawler.warc_utils.WarcRecord.record_type"><code class="name">var <span class="ident">record_type</span> : str</code></dt>
 <dd>
@@ -584,7 +642,10 @@ HTTP transaction or metadata.</p></div>
 <h4><code><a title="scrapfly.crawler.warc_utils.WarcRecord" href="#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a></code></h4>
 <ul class="two-column">
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.content" href="#scrapfly.crawler.warc_utils.WarcRecord.content">content</a></code></li>
+<li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.country" href="#scrapfly.crawler.warc_utils.WarcRecord.country">country</a></code></li>
+<li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.duration" href="#scrapfly.crawler.warc_utils.WarcRecord.duration">duration</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.headers" href="#scrapfly.crawler.warc_utils.WarcRecord.headers">headers</a></code></li>
+<li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.log_id" href="#scrapfly.crawler.warc_utils.WarcRecord.log_id">log_id</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.record_type" href="#scrapfly.crawler.warc_utils.WarcRecord.record_type">record_type</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.status_code" href="#scrapfly.crawler.warc_utils.WarcRecord.status_code">status_code</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.url" href="#scrapfly.crawler.warc_utils.WarcRecord.url">url</a></code></li>

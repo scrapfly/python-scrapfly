@@ -2746,11 +2746,11 @@ class ClassifyResult:
         Args:
             status: Filter by URL status: &#39;visited&#39;, &#39;pending&#39;, &#39;failed&#39; or
                 &#39;skipped&#39;. When None, the server defaults to &#39;visited&#39;.
-            page: 1-based page number, echoed on the response.
-            per_page: Page size, echoed on the response.
+            page: 1-based page number.
+            per_page: Page size, 1000 at most. A page with fewer URLs is the last one.
 
         Returns:
-            CrawlerUrlsResponse with the URL records and the echoed pagination.
+            CrawlerUrlsResponse with the URL records of the page.
 
         Raises:
             ScrapflyCrawlerError: if the crawler has not been started yet.
@@ -3100,6 +3100,8 @@ class ClassifyResult:
 
         Returns:
             CrawlContent object with content and metadata, or None if URL not found
+            or without content in this format. In any format but &#39;html&#39;, a failed request
+            gives None too, and logs a warning.
 
         Example:
             ```python
@@ -3133,79 +3135,111 @@ class ClassifyResult:
             artifact = self.warc()
             for record in artifact.iter_responses():
                 if record.url == url:
-                    # Extract metadata from WARC headers
-                    warc_headers = record.warc_headers or {}
-                    duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                    duration = float(duration_str) if duration_str else None
-
                     return CrawlContent(
                         url=record.url,
                         content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
                         status_code=record.status_code,
                         headers=record.headers,
-                        duration=duration,
-                        log_id=warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;),
-                        country=warc_headers.get(&#39;WARC-Scrape-Country&#39;),
+                        duration=record.duration,
+                        log_id=record.log_id,
+                        country=record.country,
                         crawl_uuid=self._uuid
                     )
             return None
 
-        # For other formats (markdown, text, etc.), use the contents API
+        # The other formats are asked for this one URL
         try:
-            result = self._client.get_crawl_contents(
-                self._uuid,
-                format=format
-            )
-
-            # The API returns: {&#34;contents&#34;: {url: {format: content, ...}, ...}, &#34;links&#34;: {...}}
-            contents = result.get(&#39;contents&#39;, {})
-
-            if url in contents:
-                content_data = contents[url]
-                # Content is always a dict with format keys (e.g., {&#34;html&#34;: &#34;...&#34;, &#34;markdown&#34;: &#34;...&#34;})
-                content_str = content_data.get(format)
-
-                if content_str:
-                    # For non-HTML formats from contents API, we don&#39;t have full metadata
-                    # Try to get status code from WARC if possible
-                    status_code = 200  # Default
-                    headers = {}
-                    duration = None
-                    log_id = None
-                    country = None
-
-                    # Try to get metadata from WARC
-                    try:
-                        artifact = self.warc()
-                        for record in artifact.iter_responses():
-                            if record.url == url:
-                                status_code = record.status_code
-                                headers = record.headers
-                                warc_headers = record.warc_headers or {}
-                                duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                                duration = float(duration_str) if duration_str else None
-                                log_id = warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;)
-                                country = warc_headers.get(&#39;WARC-Scrape-Country&#39;)
-                                break
-                    except:
-                        pass
-
-                    return CrawlContent(
-                        url=url,
-                        content=content_str,
-                        status_code=status_code,
-                        headers=headers,
-                        duration=duration,
-                        log_id=log_id,
-                        country=country,
-                        crawl_uuid=self._uuid
-                    )
-
+            contents = self._client.get_crawl_contents_batch(self._uuid, [url], formats=[format])
+        except Exception as error:
+            self._log_read_failure(error)
             return None
 
+        content = contents.get(url, {}).get(format)
+
+        if not content:
+            return None
+
+        # Without the page&#39;s WARC record its metadata stays at these defaults
+        status_code = 200
+        headers = {}
+        duration = None
+        log_id = None
+        country = None
+
+        try:
+            artifact = self.warc()
+            for record in artifact.iter_responses():
+                if record.url == url:
+                    status_code = record.status_code
+                    headers = record.headers
+                    duration = record.duration
+                    log_id = record.log_id
+                    country = record.country
+                    break
         except Exception:
-            # If contents API fails, return None
-            return None
+            pass
+
+        return CrawlContent(
+            url=url,
+            content=content,
+            status_code=status_code,
+            headers=headers,
+            duration=duration,
+            log_id=log_id,
+            country=country,
+            crawl_uuid=self._uuid
+        )
+
+    @staticmethod
+    def _log_read_failure(error: Exception) -&gt; None:
+        &#34;&#34;&#34;Log a warning with the API&#39;s code, status and start of its message, or the class of any other error.&#34;&#34;&#34;
+        reason = type(error).__name__
+
+        if isinstance(error, ScrapflyError):
+            message = &#39; &#39;.join(error.message[:LOGGED_MESSAGE_CHARS].split())
+            reason = f&#39;{message} ({error.code}, HTTP {error.http_status_code})&#39;
+
+        logger.warning(f&#39;The contents of the crawl could not be read: {reason}&#39;)
+
+    def _matching_contents(self, pattern: str, format: ContentFormat) -&gt; Iterator[Dict[str, str]]:
+        &#34;&#34;&#34;
+        The content in FORMAT of the visited URLs that match PATTERN, by URL, a request at a time
+
+        A page of the list where nothing matches gives an empty dictionary.
+        &#34;&#34;&#34;
+        seen = set()
+        page = 1
+
+        while True:
+            listed = self._client.get_crawl_urls(self._uuid, status=&#39;visited&#39;, page=page, per_page=URLS_PER_PAGE)
+            matching = []
+
+            for entry in listed:
+                if entry.url not in seen:
+                    if fnmatch.fnmatch(entry.url, pattern):
+                        seen.add(entry.url)
+                        matching.append(entry.url)
+
+            if not matching:
+                yield {}
+
+            for start in range(0, len(matching), CONTENTS_PER_REQUEST):
+                urls = matching[start:start + CONTENTS_PER_REQUEST]
+                contents = self._client.get_crawl_contents_batch(self._uuid, urls, formats=[format])
+                found = {}
+
+                for url in urls:
+                    content = contents.get(url, {}).get(format)
+
+                    if content:
+                        found[url] = content
+
+                yield found
+
+            if len(listed) &lt; URLS_PER_PAGE:
+                return
+
+            page += 1
 
     def read_iter(
         self,
@@ -3223,7 +3257,10 @@ class ClassifyResult:
             format: Content format to retrieve
 
         Yields:
-            CrawlContent objects for each matching URL
+            CrawlContent objects for each matching URL that has content in this format, to the
+            last page of the crawl. In any format but &#39;html&#39;, the pages are requested as the
+            loop goes on. A failure of the first list of URLs, or of the first contents of its
+            matches, ends the loop with a warning in the log; a later failure raises its error.
 
         Example:
             ```python
@@ -3254,71 +3291,64 @@ class ClassifyResult:
             artifact = self.warc()
             for record in artifact.iter_responses():
                 if fnmatch.fnmatch(record.url, pattern):
-                    # Extract metadata from WARC headers
-                    warc_headers = record.warc_headers or {}
-                    duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                    duration = float(duration_str) if duration_str else None
-
                     yield CrawlContent(
                         url=record.url,
                         content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
                         status_code=record.status_code,
                         headers=record.headers,
-                        duration=duration,
-                        log_id=warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;),
-                        country=warc_headers.get(&#39;WARC-Scrape-Country&#39;),
+                        duration=record.duration,
+                        log_id=record.log_id,
+                        country=record.country,
                         crawl_uuid=self._uuid
                     )
         else:
-            # For other formats, use contents API
+            pages = self._matching_contents(pattern, format)
+
+            # An error before the first yield of _matching_contents is logged, a later one is raised
             try:
-                result = self._client.get_crawl_contents(
-                    self._uuid,
-                    format=format
-                )
-
-                contents = result.get(&#39;contents&#39;, {})
-
-                # Build a metadata cache from WARC for non-HTML formats
-                metadata_cache = {}
-                try:
-                    artifact = self.warc()
-                    for record in artifact.iter_responses():
-                        warc_headers = record.warc_headers or {}
-                        duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                        metadata_cache[record.url] = {
-                            &#39;status_code&#39;: record.status_code,
-                            &#39;headers&#39;: record.headers,
-                            &#39;duration&#39;: float(duration_str) if duration_str else None,
-                            &#39;log_id&#39;: warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;),
-                            &#39;country&#39;: warc_headers.get(&#39;WARC-Scrape-Country&#39;)
-                        }
-                except:
-                    pass
-
-                # Iterate through matching URLs
-                for url, content_data in contents.items():
-                    if fnmatch.fnmatch(url, pattern):
-                        # Content is always a dict with format keys (e.g., {&#34;html&#34;: &#34;...&#34;, &#34;markdown&#34;: &#34;...&#34;})
-                        content = content_data.get(format)
-
-                        if content:
-                            # Get metadata from cache or use defaults
-                            metadata = metadata_cache.get(url, {})
-                            yield CrawlContent(
-                                url=url,
-                                content=content,
-                                status_code=metadata.get(&#39;status_code&#39;, 200),
-                                headers=metadata.get(&#39;headers&#39;, {}),
-                                duration=metadata.get(&#39;duration&#39;),
-                                log_id=metadata.get(&#39;log_id&#39;),
-                                country=metadata.get(&#39;country&#39;),
-                                crawl_uuid=self._uuid
-                            )
-
-            except Exception:
-                # If contents API fails, yield nothing
+                first = next(pages)
+            except Exception as error:
+                self._log_read_failure(error)
                 return
+
+            metadata_cache = None
+
+            for contents in chain([first], pages):
+                if contents:
+                    if metadata_cache is None:
+                        metadata_cache = self._warc_metadata()
+
+                for url, content in contents.items():
+                    # Get metadata from cache or use defaults
+                    metadata = metadata_cache.get(url, {})
+                    yield CrawlContent(
+                        url=url,
+                        content=content,
+                        status_code=metadata.get(&#39;status_code&#39;, 200),
+                        headers=metadata.get(&#39;headers&#39;, {}),
+                        duration=metadata.get(&#39;duration&#39;),
+                        log_id=metadata.get(&#39;log_id&#39;),
+                        country=metadata.get(&#39;country&#39;),
+                        crawl_uuid=self._uuid
+                    )
+
+    def _warc_metadata(self) -&gt; Dict[str, Dict[str, Any]]:
+        &#34;&#34;&#34;What the WARC artifact says of each page, by URL: up to the first record it cannot read, nothing without the artifact.&#34;&#34;&#34;
+        metadata = {}
+
+        try:
+            for record in self.warc().iter_responses():
+                metadata[record.url] = {
+                    &#39;status_code&#39;: record.status_code,
+                    &#39;headers&#39;: record.headers,
+                    &#39;duration&#39;: record.duration,
+                    &#39;log_id&#39;: record.log_id,
+                    &#39;country&#39;: record.country
+                }
+        except Exception:
+            pass
+
+        return metadata
 
     def read_batch(
         self,
@@ -3862,6 +3892,8 @@ after tokens have already been yielded.</dd>
 
     Returns:
         CrawlContent object with content and metadata, or None if URL not found
+        or without content in this format. In any format but &#39;html&#39;, a failed request
+        gives None too, and logs a warning.
 
     Example:
         ```python
@@ -3895,79 +3927,60 @@ after tokens have already been yielded.</dd>
         artifact = self.warc()
         for record in artifact.iter_responses():
             if record.url == url:
-                # Extract metadata from WARC headers
-                warc_headers = record.warc_headers or {}
-                duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                duration = float(duration_str) if duration_str else None
-
                 return CrawlContent(
                     url=record.url,
                     content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
                     status_code=record.status_code,
                     headers=record.headers,
-                    duration=duration,
-                    log_id=warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;),
-                    country=warc_headers.get(&#39;WARC-Scrape-Country&#39;),
+                    duration=record.duration,
+                    log_id=record.log_id,
+                    country=record.country,
                     crawl_uuid=self._uuid
                 )
         return None
 
-    # For other formats (markdown, text, etc.), use the contents API
+    # The other formats are asked for this one URL
     try:
-        result = self._client.get_crawl_contents(
-            self._uuid,
-            format=format
-        )
-
-        # The API returns: {&#34;contents&#34;: {url: {format: content, ...}, ...}, &#34;links&#34;: {...}}
-        contents = result.get(&#39;contents&#39;, {})
-
-        if url in contents:
-            content_data = contents[url]
-            # Content is always a dict with format keys (e.g., {&#34;html&#34;: &#34;...&#34;, &#34;markdown&#34;: &#34;...&#34;})
-            content_str = content_data.get(format)
-
-            if content_str:
-                # For non-HTML formats from contents API, we don&#39;t have full metadata
-                # Try to get status code from WARC if possible
-                status_code = 200  # Default
-                headers = {}
-                duration = None
-                log_id = None
-                country = None
-
-                # Try to get metadata from WARC
-                try:
-                    artifact = self.warc()
-                    for record in artifact.iter_responses():
-                        if record.url == url:
-                            status_code = record.status_code
-                            headers = record.headers
-                            warc_headers = record.warc_headers or {}
-                            duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                            duration = float(duration_str) if duration_str else None
-                            log_id = warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;)
-                            country = warc_headers.get(&#39;WARC-Scrape-Country&#39;)
-                            break
-                except:
-                    pass
-
-                return CrawlContent(
-                    url=url,
-                    content=content_str,
-                    status_code=status_code,
-                    headers=headers,
-                    duration=duration,
-                    log_id=log_id,
-                    country=country,
-                    crawl_uuid=self._uuid
-                )
-
+        contents = self._client.get_crawl_contents_batch(self._uuid, [url], formats=[format])
+    except Exception as error:
+        self._log_read_failure(error)
         return None
 
+    content = contents.get(url, {}).get(format)
+
+    if not content:
+        return None
+
+    # Without the page&#39;s WARC record its metadata stays at these defaults
+    status_code = 200
+    headers = {}
+    duration = None
+    log_id = None
+    country = None
+
+    try:
+        artifact = self.warc()
+        for record in artifact.iter_responses():
+            if record.url == url:
+                status_code = record.status_code
+                headers = record.headers
+                duration = record.duration
+                log_id = record.log_id
+                country = record.country
+                break
     except Exception:
-        # If contents API fails, return None
-        return None</code></pre>
+        pass
+
+    return CrawlContent(
+        url=url,
+        content=content,
+        status_code=status_code,
+        headers=headers,
+        duration=duration,
+        log_id=log_id,
+        country=country,
+        crawl_uuid=self._uuid
+    )</code></pre>
 </details>
 <div class="desc"><p>Read content from a specific URL in the crawl results</p>
 <dl>
@@ -3981,7 +3994,9 @@ after tokens have already been yielded.</dd>
 </dl>
 <p>Returns
 -----=
-CrawlContent object with content and metadata, or None if URL not found</p>
+CrawlContent object with content and metadata, or None if URL not found
+or without content in this format. In any format but 'html', a failed request
+gives None too, and logs a warning.</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get HTML content for a specific URL
@@ -4133,7 +4148,10 @@ for url, formats in contents.items():
         format: Content format to retrieve
 
     Yields:
-        CrawlContent objects for each matching URL
+        CrawlContent objects for each matching URL that has content in this format, to the
+        last page of the crawl. In any format but &#39;html&#39;, the pages are requested as the
+        loop goes on. A failure of the first list of URLs, or of the first contents of its
+        matches, ends the loop with a warning in the log; a later failure raises its error.
 
     Example:
         ```python
@@ -4164,71 +4182,46 @@ for url, formats in contents.items():
         artifact = self.warc()
         for record in artifact.iter_responses():
             if fnmatch.fnmatch(record.url, pattern):
-                # Extract metadata from WARC headers
-                warc_headers = record.warc_headers or {}
-                duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                duration = float(duration_str) if duration_str else None
-
                 yield CrawlContent(
                     url=record.url,
                     content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
                     status_code=record.status_code,
                     headers=record.headers,
-                    duration=duration,
-                    log_id=warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;),
-                    country=warc_headers.get(&#39;WARC-Scrape-Country&#39;),
+                    duration=record.duration,
+                    log_id=record.log_id,
+                    country=record.country,
                     crawl_uuid=self._uuid
                 )
     else:
-        # For other formats, use contents API
+        pages = self._matching_contents(pattern, format)
+
+        # An error before the first yield of _matching_contents is logged, a later one is raised
         try:
-            result = self._client.get_crawl_contents(
-                self._uuid,
-                format=format
-            )
+            first = next(pages)
+        except Exception as error:
+            self._log_read_failure(error)
+            return
 
-            contents = result.get(&#39;contents&#39;, {})
+        metadata_cache = None
 
-            # Build a metadata cache from WARC for non-HTML formats
-            metadata_cache = {}
-            try:
-                artifact = self.warc()
-                for record in artifact.iter_responses():
-                    warc_headers = record.warc_headers or {}
-                    duration_str = warc_headers.get(&#39;WARC-Scrape-Duration&#39;)
-                    metadata_cache[record.url] = {
-                        &#39;status_code&#39;: record.status_code,
-                        &#39;headers&#39;: record.headers,
-                        &#39;duration&#39;: float(duration_str) if duration_str else None,
-                        &#39;log_id&#39;: warc_headers.get(&#39;WARC-Scrape-Log-Id&#39;),
-                        &#39;country&#39;: warc_headers.get(&#39;WARC-Scrape-Country&#39;)
-                    }
-            except:
-                pass
+        for contents in chain([first], pages):
+            if contents:
+                if metadata_cache is None:
+                    metadata_cache = self._warc_metadata()
 
-            # Iterate through matching URLs
-            for url, content_data in contents.items():
-                if fnmatch.fnmatch(url, pattern):
-                    # Content is always a dict with format keys (e.g., {&#34;html&#34;: &#34;...&#34;, &#34;markdown&#34;: &#34;...&#34;})
-                    content = content_data.get(format)
-
-                    if content:
-                        # Get metadata from cache or use defaults
-                        metadata = metadata_cache.get(url, {})
-                        yield CrawlContent(
-                            url=url,
-                            content=content,
-                            status_code=metadata.get(&#39;status_code&#39;, 200),
-                            headers=metadata.get(&#39;headers&#39;, {}),
-                            duration=metadata.get(&#39;duration&#39;),
-                            log_id=metadata.get(&#39;log_id&#39;),
-                            country=metadata.get(&#39;country&#39;),
-                            crawl_uuid=self._uuid
-                        )
-
-        except Exception:
-            # If contents API fails, yield nothing
-            return</code></pre>
+            for url, content in contents.items():
+                # Get metadata from cache or use defaults
+                metadata = metadata_cache.get(url, {})
+                yield CrawlContent(
+                    url=url,
+                    content=content,
+                    status_code=metadata.get(&#39;status_code&#39;, 200),
+                    headers=metadata.get(&#39;headers&#39;, {}),
+                    duration=metadata.get(&#39;duration&#39;),
+                    log_id=metadata.get(&#39;log_id&#39;),
+                    country=metadata.get(&#39;country&#39;),
+                    crawl_uuid=self._uuid
+                )</code></pre>
 </details>
 <div class="desc"><p>Iterate through URLs matching a pattern and yield their content</p>
 <p>Supports wildcard patterns using * and ? for flexible URL matching.</p>
@@ -4243,7 +4236,10 @@ Examples: "/products?page=<em>", "https://web-scraping.dev/</em>/detail", "<em>/
 </dl>
 <p>Yields
 -----=
-CrawlContent objects for each matching URL</p>
+CrawlContent objects for each matching URL that has content in this format, to the
+last page of the crawl. In any format but 'html', the pages are requested as the
+loop goes on. A failure of the first list of URLs, or of the first contents of its
+matches, ends the loop with a warning in the log; a later failure raises its error.</p>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get all product pages in markdown
@@ -4718,11 +4714,11 @@ print(f&quot;URLs visited: {status.state.urls_visited}&quot;)
     Args:
         status: Filter by URL status: &#39;visited&#39;, &#39;pending&#39;, &#39;failed&#39; or
             &#39;skipped&#39;. When None, the server defaults to &#39;visited&#39;.
-        page: 1-based page number, echoed on the response.
-        per_page: Page size, echoed on the response.
+        page: 1-based page number.
+        per_page: Page size, 1000 at most. A page with fewer URLs is the last one.
 
     Returns:
-        CrawlerUrlsResponse with the URL records and the echoed pagination.
+        CrawlerUrlsResponse with the URL records of the page.
 
     Raises:
         ScrapflyCrawlerError: if the crawler has not been started yet.
@@ -4757,13 +4753,13 @@ pre-fills the crawler UUID.</p>
 <dd>Filter by URL status: 'visited', 'pending', 'failed' or
 'skipped'. When None, the server defaults to 'visited'.</dd>
 <dt><strong><code>page</code></strong></dt>
-<dd>1-based page number, echoed on the response.</dd>
+<dd>1-based page number.</dd>
 <dt><strong><code>per_page</code></strong></dt>
-<dd>Page size, echoed on the response.</dd>
+<dd>Page size, 1000 at most. A page with fewer URLs is the last one.</dd>
 </dl>
 <p>Returns
 -----=
-CrawlerUrlsResponse with the URL records and the echoed pagination.</p>
+CrawlerUrlsResponse with the URL records of the page.</p>
 <dl>
 <dt>Raises</dt>
 <dt>-----=</dt>
@@ -9784,10 +9780,9 @@ class CrawlerUrlVisitedWebhook(CrawlerWebhookBase):
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -9866,10 +9861,9 @@ class CrawlerUrlVisitedWebhook(CrawlerWebhookBase):
 <p>The server returns a streaming <code>text/plain</code> body with one record per
 line. This class parses that stream into a materialised <code>List</code> of
 :class:<code><a title="scrapfly.CrawlerUrlEntry" href="#scrapfly.CrawlerUrlEntry">CrawlerUrlEntry</a></code> records for caller convenience.</p>
-<p>Pagination: the wire protocol carries no global <code>total</code>, and the API
-forwards only the status filter to the crawler, so <code>page</code> and
-<code>per_page</code> are echoes of the caller's request parameters over a body
-that already holds the whole server-side page.</p>
+<p>Pagination: the wire protocol carries no global <code>total</code>. <code>page</code> and
+<code>per_page</code> are those of the request, and a page with fewer URLs than
+<code>per_page</code> is the last one.</p>
 <dl>
 <dt>Attributes</dt>
 <dt>-----=</dt>
@@ -9925,10 +9919,9 @@ so every parsed record gets the right status tag.</li>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -10019,10 +10012,9 @@ so every parsed record gets the right status tag.</li>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -10113,10 +10105,9 @@ so every parsed record gets the right status tag.</li>
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller&#39;s request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page
@@ -17620,6 +17611,23 @@ class WarcRecord:
     status_code: Optional[int]  # HTTP status code (for response records)
     warc_headers: Dict[str, str]  # WARC-specific headers
 
+    @property
+    def duration(self) -&gt; Optional[float]:
+        &#34;&#34;&#34;The duration of the scrape in seconds&#34;&#34;&#34;
+        duration = (self.warc_headers or {}).get(&#39;WARC-Scrape-Duration&#39;)
+
+        return float(duration) if duration else None
+
+    @property
+    def log_id(self) -&gt; Optional[str]:
+        &#34;&#34;&#34;The log ID of the scrape&#34;&#34;&#34;
+        return (self.warc_headers or {}).get(&#39;WARC-Scrape-Log-Id&#39;)
+
+    @property
+    def country(self) -&gt; Optional[str]:
+        &#34;&#34;&#34;The proxy country of the scrape&#34;&#34;&#34;
+        return (self.warc_headers or {}).get(&#39;WARC-Scrape-Country&#39;)
+
     def __repr__(self):
         return f&#34;WarcRecord(type={self.record_type}, url={self.url}, status={self.status_code})&#34;</code></pre>
 </details>
@@ -17632,9 +17640,50 @@ HTTP transaction or metadata.</p></div>
 <dd>
 <div class="desc"></div>
 </dd>
+<dt id="scrapfly.WarcRecord.country"><code class="name">prop <span class="ident">country</span> : str | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def country(self) -&gt; Optional[str]:
+    &#34;&#34;&#34;The proxy country of the scrape&#34;&#34;&#34;
+    return (self.warc_headers or {}).get(&#39;WARC-Scrape-Country&#39;)</code></pre>
+</details>
+<div class="desc"><p>The proxy country of the scrape</p></div>
+</dd>
+<dt id="scrapfly.WarcRecord.duration"><code class="name">prop <span class="ident">duration</span> : float | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def duration(self) -&gt; Optional[float]:
+    &#34;&#34;&#34;The duration of the scrape in seconds&#34;&#34;&#34;
+    duration = (self.warc_headers or {}).get(&#39;WARC-Scrape-Duration&#39;)
+
+    return float(duration) if duration else None</code></pre>
+</details>
+<div class="desc"><p>The duration of the scrape in seconds</p></div>
+</dd>
 <dt id="scrapfly.WarcRecord.headers"><code class="name">var <span class="ident">headers</span> : Dict[str, str]</code></dt>
 <dd>
 <div class="desc"></div>
+</dd>
+<dt id="scrapfly.WarcRecord.log_id"><code class="name">prop <span class="ident">log_id</span> : str | None</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def log_id(self) -&gt; Optional[str]:
+    &#34;&#34;&#34;The log ID of the scrape&#34;&#34;&#34;
+    return (self.warc_headers or {}).get(&#39;WARC-Scrape-Log-Id&#39;)</code></pre>
+</details>
+<div class="desc"><p>The log ID of the scrape</p></div>
 </dd>
 <dt id="scrapfly.WarcRecord.record_type"><code class="name">var <span class="ident">record_type</span> : str</code></dt>
 <dd>
@@ -18565,7 +18614,10 @@ HTTP transaction or metadata.</p></div>
 <h4><code><a title="scrapfly.WarcRecord" href="#scrapfly.WarcRecord">WarcRecord</a></code></h4>
 <ul class="two-column">
 <li><code><a title="scrapfly.WarcRecord.content" href="#scrapfly.WarcRecord.content">content</a></code></li>
+<li><code><a title="scrapfly.WarcRecord.country" href="#scrapfly.WarcRecord.country">country</a></code></li>
+<li><code><a title="scrapfly.WarcRecord.duration" href="#scrapfly.WarcRecord.duration">duration</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.headers" href="#scrapfly.WarcRecord.headers">headers</a></code></li>
+<li><code><a title="scrapfly.WarcRecord.log_id" href="#scrapfly.WarcRecord.log_id">log_id</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.record_type" href="#scrapfly.WarcRecord.record_type">record_type</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.status_code" href="#scrapfly.WarcRecord.status_code">status_code</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.url" href="#scrapfly.WarcRecord.url">url</a></code></li>
