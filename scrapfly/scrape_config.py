@@ -391,12 +391,11 @@ class ScrapeConfig(BaseApiConfig):
                 for name, element in self.screenshots.items():
                     params['screenshots[%s]' % name] = element
 
-            if self.screenshot_flags is not None:
-                self.screenshot_flags = [ScreenshotFlag(flag) for flag in self.screenshot_flags]
-                params["screenshot_flags"] = ",".join(flag.value for flag in self.screenshot_flags)
-            else:
                 if self.screenshot_flags is not None:
-                    logging.warning('Params "screenshot_flags" is ignored. Works only if screenshots is enabled')
+                    self.screenshot_flags = [ScreenshotFlag(flag) for flag in self.screenshot_flags]
+                    params["screenshot_flags"] = ",".join(flag.value for flag in self.screenshot_flags)
+            elif self.screenshot_flags is not None:
+                logging.warning('Params "screenshot_flags" is ignored. Works only if screenshots is enabled')
 
             if self.auto_scroll is True:
                 params['auto_scroll'] = self._bool_to_http(self.auto_scroll)
