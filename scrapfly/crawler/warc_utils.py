@@ -13,6 +13,7 @@ import re
 from typing import Iterator, List, Dict, Optional, BinaryIO, Union
 from dataclasses import dataclass
 from io import BytesIO
+from urllib.parse import urlsplit
 
 
 @dataclass
@@ -46,6 +47,16 @@ class WarcRecord:
     def country(self) -> Optional[str]:
         """The proxy country of the scrape"""
         return (self.warc_headers or {}).get('WARC-Scrape-Country')
+
+    @property
+    def is_empty_redirect(self) -> bool:
+        """Whether the record is a redirect without a body"""
+        return 300 <= (self.status_code or 0) < 400 and not self.content
+
+    @property
+    def requested_url(self) -> str:
+        """The URL the crawl asked for, another one than url behind a redirect"""
+        return self.warc_headers.get('WARC-Refers-To-Target-URI') or self.url
 
     def __repr__(self):
         return f"WarcRecord(type={self.record_type}, url={self.url}, status={self.status_code})"
@@ -152,6 +163,69 @@ class WarcParser:
         for record in self.iter_records():
             if record.record_type == 'response' and record.status_code:
                 yield record
+
+    def iter_pages(self) -> Iterator[WarcRecord]:
+        """
+        Iterate through the pages of the crawl
+
+        Each requested URL comes once, with its newest response: a redirect only
+        when the page it leads to has no record. The site's robots.txt is left out.
+        The WARC is read to its end before the first page is given.
+
+        Yields:
+            WarcRecord: The response record of each page
+        """
+        kept = {}
+        answered = set()
+
+        for index, record in enumerate(self.iter_responses()):
+            url = record.requested_url
+
+            if urlsplit(url).path == '/robots.txt':
+                continue
+
+            if record.is_empty_redirect:
+                if url in answered:
+                    continue
+            else:
+                answered.add(url)
+
+            kept[url] = index
+
+        indexes = set(kept.values())
+
+        for index, record in enumerate(self.iter_responses()):
+            if index in indexes:
+                yield record
+
+    def find_page(self, url: str) -> Optional[WarcRecord]:
+        """
+        Find the newest response to a URL
+
+        Args:
+            url: The URL the crawl requested, or else a URL that answered
+
+        Returns:
+            WarcRecord: For a requested URL, its page, or its redirect when the page
+            it leads to has no record. For a URL that only answered, its newest page, or its
+            newest redirect when it gave no page. None if the crawl has no response for it
+        """
+        page = None
+        redirect = None
+        answer = None
+
+        for record in self.iter_responses():
+            if record.requested_url == url:
+                if record.is_empty_redirect:
+                    redirect = record
+                else:
+                    page = record
+
+            if record.url == url:
+                if answer is None or answer.is_empty_redirect or not record.is_empty_redirect:
+                    answer = record
+
+        return page or redirect or answer
 
     def get_pages(self) -> List[Dict]:
         """

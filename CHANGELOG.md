@@ -2,15 +2,41 @@
 
 ## Unreleased
 
-### Changed
+### Breaking changes
 
-- `scrape()`, `screenshot()`, `extract()` and `crawl_search()` are sent again only when the connection cannot be made.
-  They were sent up to 5 times when the connection dropped before the answer too, so one call could be charged twice.
-  The dropped connection is now raised at once: `requests.ConnectionError` from `ScrapflyClient`,
+- **`scrape()`, `screenshot()`, `extract()` and `crawl_search()` are sent again only when the connection cannot be
+  made.** They were sent up to 5 times when the connection dropped before the answer too, so one call could be charged
+  twice. The dropped connection is now raised at once: `requests.ConnectionError` from `ScrapflyClient`,
   `httpx.TransportError` from `AsyncScrapflyClient`. `ScrapflyMiddleware` follows the same rule for a Scrapy request.
-- `ScrapflyClient` returns the redirect of a scraped page instead of following it, as `AsyncScrapflyClient` does. Both
-  follow one redirect of a scrape: the one of a `host` given in `http://` to the same address in `https://`, with the
+  To do: catch these errors, and send the call again where a second one does no harm.
+- **`ScrapflyClient` returns the redirect of a scraped page instead of following it**, as `AsyncScrapflyClient` does.
+  Both follow one redirect of a scrape: the one of a `host` given in `http://` to the same address in `https://`, with the
   method, the headers and the body of the scrape.
+  To do: read the `Location` and scrape it where you need the page it names, and give `host` the final URL.
+- **`Crawl.read` and `Crawl.read_iter` raise the error of a refused or failed request** for the contents, or for the list
+  of URLs, in every format: in any format but `html`, `read` returned `None`, as for a URL that is not in the crawl, and
+  `read_iter` yielded nothing. `None` now means that the crawl has no such page, or no content for it in this format. In
+  any format but `html`, a WARC artifact that cannot be read still raises nothing: the status is 200, without headers.
+  To do: catch `ScrapflyError` and `requests.RequestException` where you read an empty result as a failure.
+- **`get_crawl_contents` returns the content in `format` alone**, `html` by default: it returned every format of the
+  crawl.
+  To do: pass the format you read, or call `get_crawl_contents_batch` with several `formats`.
+- **`Crawl.read_iter` in `html` gives each page of the crawl once**, in its newest version, under the URL the crawl
+  requested. A page behind a redirect came as an empty page, then under the URL it ended on, and a page that a refresh
+  changed came once per version. The site's `robots.txt` is left out.
+  To do: match the URL you crawled in the pattern, and read `robots.txt` with `crawl.read`.
+- **`Crawl.read` and `Crawl.read_iter` give the page a requested URL redirects to**: its content in `html`, which was
+  empty, and in every format its status, headers, duration, log ID and country, which were those of the redirect.
+  To do: to find the redirects, compare `url` and `requested_url` of `crawl.warc().iter_responses()`.
+- **`Crawl.read` gives the newest version of a page that a refresh changed**: it gave the first one in `html`, and its
+  status and headers in the other formats.
+  To do: read the versions in `crawl.warc().iter_responses()` where you need an older one.
+
+### Added
+
+- `WarcRecord` has `requested_url`, the URL the crawl requested, where `url` is the one that answered, and
+  `is_empty_redirect`.
+- `WarcParser.iter_pages` gives the pages of a crawl, and `WarcParser.find_page` one of them: `crawl.warc().parser`.
 
 ### Fixed
 

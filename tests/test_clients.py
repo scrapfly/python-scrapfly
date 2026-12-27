@@ -1638,6 +1638,7 @@ def test_crawl_read(url, content, monkeypatch):
     pytest.param([*product_urls(1000), *product_urls(3)], [], [50] * 20, 2, id='listed twice, two lists'),
     pytest.param(product_urls(100), product_urls(3), [50, 50], 1, id='short batch'),
     pytest.param(product_urls(120), product_urls(100)[50:], [50, 50, 20], 1, id='empty batch'),
+    pytest.param(product_urls(3), product_urls(3), [3], 1, id='no content'),
     pytest.param(product_urls(1000), [], [50] * 20, 2, id='full list'),
     pytest.param(product_urls(1010), [], [50] * 20 + [10], 2, id='two lists'),
     pytest.param([f'https://web-scraping.dev/page/{number}' for number in range(1000)] + product_urls(2), [], [2], 2, id='first list without a match'),
@@ -1654,12 +1655,13 @@ def test_crawl_read_iter(urls, without_content, batches, lists, monkeypatch):
     assert server.paths.count('artifact') == (1 if read else 0)
 
 
-def warc_record(url: str, status: str = '200 OK', content: str = '<h1>Product</h1>', kind: str = 'response', duration: str = '1.5') -> str:
-    """A record of a crawl's WARC, whose answer names URL in a header."""
+def warc_record(url: str, status: str = '200 OK', content: str = '<h1>Product</h1>', requested_url: Optional[str] = None, kind: str = 'response', duration: str = '1.5') -> str:
+    """A record of a crawl's WARC, for a request of REQUESTED_URL that URL answered."""
     answer = f'HTTP/1.1 {status}\r\nX-Page: {url}\r\n\r\n{content}'
+    requested = f'WARC-Refers-To-Target-URI: {requested_url}\r\n' if requested_url else ''
 
     return (
-        f'WARC/1.0\r\nWARC-Type: {kind}\r\nWARC-Target-URI: {url}\r\nWARC-Scrape-Duration: {duration}\r\nWARC-Scrape-Log-Id: 01\r\n'
+        f'WARC/1.0\r\nWARC-Type: {kind}\r\nWARC-Target-URI: {url}\r\n{requested}WARC-Scrape-Duration: {duration}\r\nWARC-Scrape-Log-Id: 01\r\n'
         f'WARC-Scrape-Country: us\r\nContent-Type: application/http; msgtype=response\r\nContent-Length: {len(answer)}\r\n\r\n{answer}\r\n\r\n'
     )
 
@@ -1681,7 +1683,113 @@ def test_crawl_read_metadata(read, monkeypatch):
     [page] = read_crawl(server, read, monkeypatch)
 
     assert (page.status_code, page.duration, page.log_id, page.country) == (404, 1.5, '01', 'us')
-    assert page.headers['X-Page'] == product_urls(2)[1]
+    assert page.headers['X-Page'] == second
+
+
+SITE = 'https://web-scraping.dev'
+
+# The records of a refreshed crawl with redirects, in the order a crawl writes them: the last hop first, then the page.
+REDIRECTS = warc([
+    warc_record(f'{SITE}/robots.txt', '200 OK', 'User-agent: *', f'{SITE}/robots.txt'),
+    warc_record(f'{SITE}/', '200 OK', 'home', f'{SITE}/'),
+    warc_record(f'{SITE}/choices', '200 OK', 'old choices', f'{SITE}/choices'),
+    warc_record(f'{SITE}/empty', '200 OK', 'not empty yet', f'{SITE}/empty'),
+    warc_record(f'{SITE}/credentials', '307 Temporary Redirect', '', f'{SITE}/credentials'),
+    warc_record(f'{SITE}/blocked', '200 OK', 'blocked', f'{SITE}/credentials'),
+    warc_record(f'{SITE}/blocked', '200 OK', 'blocked itself', f'{SITE}/blocked'),
+    warc_record(f'{SITE}/credentials?persist', '307 Temporary Redirect', '', f'{SITE}/credentials?persist'),
+    warc_record(f'{SITE}/blocked', '200 OK', 'blocked again', f'{SITE}/credentials?persist'),
+    warc_record(f'{SITE}/credentials', '307 Temporary Redirect', '', f'{SITE}/credentials'),
+    warc_record(f'{SITE}/', '200 OK', 'new home', f'{SITE}/'),
+    warc_record(f'{SITE}/hop', '302 Found', '', f'{SITE}/chain'),
+    warc_record(f'{SITE}/chain', '301 Moved Permanently', '', f'{SITE}/chain'),
+    warc_record(f'{SITE}/end', '200 OK', 'end of the chain', f'{SITE}/chain'),
+    warc_record(f'{SITE}/end', '200 OK', 'same end', f'{SITE}/again'),
+    warc_record(f'{SITE}/hop', '302 Found', '', f'{SITE}/file'),
+    warc_record(f'{SITE}/file', '301 Moved Permanently', '', f'{SITE}/file'),
+    warc_record(f'{SITE}/hop', '301 Moved Permanently', '', f'{SITE}/other'),
+    warc_record(f'{SITE}/login', '200 OK', 'login', f'{SITE}/account'),
+    warc_record(f'{SITE}/login', '302 Found', '', f'{SITE}/admin'),
+    warc_record(f'{SITE}/dashboard', '200 OK', 'dashboard', f'{SITE}/admin'),
+    warc_record(f'{SITE}/choices', '300 Multiple Choices', 'choices', f'{SITE}/choices'),
+    warc_record(f'{SITE}/empty', '404 Not Found', '', f'{SITE}/empty'),
+    warc_record(f'{SITE}/product/1', '200 OK', 'no requested URL'),
+])
+
+REDIRECTED_PAGES = [
+    ('/credentials', 200, 'blocked'),
+    ('/blocked', 200, 'blocked itself'),
+    ('/credentials?persist', 200, 'blocked again'),
+    ('/', 200, 'new home'),
+    ('/chain', 200, 'end of the chain'),
+    ('/again', 200, 'same end'),
+    ('/file', 301, ''),
+    ('/other', 301, ''),
+    ('/account', 200, 'login'),
+    ('/admin', 200, 'dashboard'),
+    ('/choices', 300, 'choices'),
+    ('/empty', 404, ''),
+    ('/product/1', 200, 'no requested URL'),
+]
+
+
+def test_crawl_read_iter_html(monkeypatch):
+    """Each page of the crawl comes once, under the URL asked for, and one whose end has no record as its redirect."""
+    pages = read_crawl(CrawlServer([], warc=REDIRECTS), lambda crawl: list(crawl.read_iter('*')), monkeypatch)
+
+    assert [(page.url.removeprefix(SITE), page.status_code, page.content) for page in pages] == REDIRECTED_PAGES
+
+
+def test_crawl_read_iter_html_pattern(monkeypatch):
+    """The pattern is matched on the URL asked for."""
+    pages = read_crawl(CrawlServer([], warc=REDIRECTS), lambda crawl: list(crawl.read_iter('*/credentials*')), monkeypatch)
+
+    assert [page.content for page in pages] == ['blocked', 'blocked again']
+
+
+@pytest.mark.parametrize('path, status, content', [
+    *REDIRECTED_PAGES,
+    pytest.param('/end', 200, 'same end', id='end of two redirects'),
+    pytest.param('/login', 200, 'login', id='page, then hop'),
+    pytest.param('/hop', 301, '', id='hop'),
+    pytest.param('/robots.txt', 200, 'User-agent: *', id='robots.txt'),
+])
+def test_crawl_read_html(path, status, content, monkeypatch):
+    """A URL is read as the one asked for, else as the one that answered."""
+    page = read_crawl(CrawlServer([], warc=REDIRECTS), lambda crawl: crawl.read(SITE + path), monkeypatch)
+
+    assert (page.url, page.status_code, page.content) == (SITE + path, status, content)
+
+
+def test_crawl_read_html_missing(monkeypatch):
+    """A URL the crawl neither asked for nor ended on is None."""
+    assert read_crawl(CrawlServer([], warc=REDIRECTS), lambda crawl: crawl.read(f'{SITE}/missing'), monkeypatch) is None
+
+
+@pytest.mark.parametrize('read', [
+    pytest.param(lambda crawl: [crawl.read(product_urls(1)[0], format='markdown')], id='read'),
+    pytest.param(lambda crawl: list(crawl.read_iter('*', format='markdown')), id='read-iter'),
+])
+def test_crawl_read_metadata_unreadable(read, monkeypatch):
+    """A WARC with a record that cannot be parsed leaves the content without its metadata."""
+    [url] = product_urls(1)
+    broken = warc_record(url, '404 Not Found').replace('Content-Length: ', 'Content-Length: x')
+    server = CrawlServer([url], warc=warc([warc_record(url, '404 Not Found'), broken]))
+
+    [page] = read_crawl(server, read, monkeypatch)
+
+    assert (page.content, page.status_code, page.headers, page.duration) == (f'# {url}', 200, {}, None)
+
+
+@pytest.mark.parametrize('read', [
+    pytest.param(lambda crawl: [crawl.read(f'{SITE}/credentials', format='markdown')], id='read'),
+    pytest.param(lambda crawl: list(crawl.read_iter('*/credentials', format='markdown')), id='read-iter'),
+])
+def test_crawl_read_metadata_redirect(read, monkeypatch):
+    """A page behind a redirect has the status and the headers of the page, in the other formats too."""
+    [page] = read_crawl(CrawlServer([f'{SITE}/credentials'], warc=REDIRECTS), read, monkeypatch)
+
+    assert (page.status_code, page.headers['X-Page']) == (200, f'{SITE}/blocked')
 
 
 @pytest.mark.parametrize('format, inner_format', [
@@ -1754,36 +1862,43 @@ def test_crawl_read_iter_lazy(monkeypatch):
     assert server.paths == ['urls', 'contents/batch', 'artifact', 'contents/batch']
 
 
-@pytest.mark.parametrize('read, empty, failed', [
-    pytest.param(lambda crawl: crawl.read(product_urls(1)[0], format='markdown'), None, 'contents/batch', id='read'),
-    pytest.param(read_iter_urls, [], 'urls', id='read-iter list'),
-    pytest.param(read_iter_urls, [], 'contents/batch', id='read-iter contents'),
+@pytest.mark.parametrize('read, failed', [
+    pytest.param(lambda crawl: crawl.read(product_urls(1)[0]), 'artifact', id='read html'),
+    pytest.param(lambda crawl: crawl.read(product_urls(1)[0], format='markdown'), 'contents/batch', id='read'),
+    pytest.param(lambda crawl: list(crawl.read_iter('*')), 'artifact', id='read-iter html'),
+    pytest.param(read_iter_urls, 'urls', id='read-iter list'),
+    pytest.param(read_iter_urls, 'contents/batch', id='read-iter contents'),
 ])
-@pytest.mark.parametrize('error, reason', [
-    pytest.param(UNAUTHORIZED, r'Invalid API key.*, HTTP 401\)$', id='unauthorized'),
-    pytest.param(json_reply({'error': 'Crawl not found'}, status=404), r'Crawl not found.*, HTTP 404\)$', id='unknown crawl'),
-    pytest.param(json_reply({'message': 'Too many requests'}, status=429), r'Too many requests.*, HTTP 429\)$', id='rate limit'),
-    pytest.param(json_reply({'message': 'Unavailable'}, status=503), r'Unavailable.*, HTTP 503\)$', id='unavailable'),
-    pytest.param((502, {'content-type': 'text/html'}, [b'<html>\n' + b'Bad Gateway ' * 1000]), r'<html> Bad Gateway .*, HTTP 502\)$', id='bad gateway'),
-    pytest.param(DROP, 'could not be read: ConnectionError$', id='dropped'),
+@pytest.mark.parametrize('error, status, message', [
+    pytest.param(UNAUTHORIZED, 401, 'Invalid API key', id='unauthorized'),
+    pytest.param(json_reply({'error': 'Crawl not found'}, status=404), 404, 'Crawl not found', id='unknown crawl'),
+    pytest.param(json_reply({'message': 'Too many requests'}, status=429), 429, 'Too many requests', id='rate limit'),
+    pytest.param(json_reply({'message': 'Unavailable'}, status=503), 503, 'Unavailable', id='unavailable'),
 ])
-def test_crawl_read_first_error(read, empty, failed, error, reason, monkeypatch, caplog):
-    """A read that fails before its first page is empty, with one short warning that holds no key."""
+def test_crawl_read_refused(read, failed, error, status, message, monkeypatch):
+    """A refused read raises the API's error, never an empty result."""
     server = CrawlServer(product_urls(1), errors={(failed, attempt): error for attempt in range(1, 6)})
 
-    assert read_crawl(server, read, monkeypatch) == empty
+    with pytest.raises(ScrapflyError) as raised:
+        read_crawl(server, read, monkeypatch)
 
-    [warning] = caplog.messages
-    assert re.search(reason, warning)
-    assert len(warning) < 400
-    assert KEY not in caplog.text
-    assert HOST not in warning
+    assert raised.value.http_status_code == status
+    assert message in raised.value.message
+
+
+@pytest.mark.parametrize('read', [
+    pytest.param(lambda crawl: crawl.read(product_urls(1)[0], format='markdown'), id='read'),
+    pytest.param(read_iter_urls, id='read-iter'),
+])
+def test_crawl_read_dropped(read, monkeypatch):
+    """A read whose connection drops raises its error."""
+    with pytest.raises(requests.ConnectionError):
+        read_crawl(lambda seen: DROP, read, monkeypatch)
 
 
 @pytest.mark.parametrize('urls, failed, given', [
     pytest.param(product_urls(60), ('contents/batch', 2), 50, id='second batch'),
     pytest.param(product_urls(1010), ('urls', 2), 1000, id='second list'),
-    pytest.param([f'https://web-scraping.dev/page/{number}' for number in range(1000)], ('urls', 2), 0, id='second list, no match in the first'),
 ])
 def test_crawl_read_iter_later_error(urls, failed, given, monkeypatch):
     """An error after the first page of the crawl is raised."""
@@ -1802,9 +1917,10 @@ def test_crawl_read_iter_later_error(urls, failed, given, monkeypatch):
 
 @pytest.mark.parametrize('kind', CLIENTS)
 @pytest.mark.parametrize('page, query', [
-    pytest.param({}, {'format': ['html']}, id='default'),
-    pytest.param({'limit': 50, 'offset': 0}, {'format': ['html'], 'limit': ['50'], 'offset': ['0']}, id='first page'),
-    pytest.param({'limit': 50, 'offset': 100}, {'format': ['html'], 'limit': ['50'], 'offset': ['100']}, id='third page'),
+    pytest.param({}, {'formats': ['html']}, id='default'),
+    pytest.param({'format': 'markdown'}, {'formats': ['markdown']}, id='markdown'),
+    pytest.param({'limit': 50, 'offset': 0}, {'formats': ['html'], 'limit': ['50'], 'offset': ['0']}, id='first page'),
+    pytest.param({'limit': 50, 'offset': 100}, {'formats': ['html'], 'limit': ['50'], 'offset': ['100']}, id='third page'),
 ])
 def test_crawl_contents_page(kind, page, query):
     async def scenario(scrapfly):

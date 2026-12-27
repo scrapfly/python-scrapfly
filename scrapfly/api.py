@@ -1585,13 +1585,12 @@ class ScrapflyApi(ScheduleClientMixin):
         """
         Get a page of crawl contents
 
-        Every format the crawl kept is returned for each URL. A URL without content
-        is left out after the page is cut: a short or empty page is not the last one.
+        A URL without content in this format is left out after the page is cut: a short or empty page is not the last one.
         Add ``limit`` to ``offset`` until it reaches the crawl's ``state.urls_visited``.
 
         :param uuid: Crawler job UUID
         :param format: Content format - 'html', 'clean_html', 'markdown', 'axtree', 'json', 'text',
-                      'extracted_data', 'page_metadata'. The other formats are returned too
+                      'extracted_data', 'page_metadata'
         :param limit: URLs in the page, 50 at most, 10 when it is None
         :param offset: URLs to skip, none when it is None
         :return: Dictionary with format {"contents": {url: {format: content, ...}, ...}, "links": {...}}
@@ -1601,15 +1600,14 @@ class ScrapflyApi(ScheduleClientMixin):
             result = client.get_crawl_contents(uuid, format='markdown', limit=50)
 
             for url, content in result['contents'].items():
-                if 'markdown' in content:
-                    print(f"{url}: {len(content['markdown'])} chars")
+                print(f"{url}: {len(content['markdown'])} chars")
             ```
         """
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
 
         params = {
             'key': self.key,
-            'format': format
+            'formats': format
         }
 
         if limit is not None:
