@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Iterations of one WARC can be interleaved in a thread: a `Crawl.read` in a loop over `Crawl.read_iter`, in `html`,
+  made the loop repeat pages without end, or stop before the last one.
+
 ## 2.4.0 (2026-12-27)
 
 ### Added

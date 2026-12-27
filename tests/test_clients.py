@@ -9,6 +9,7 @@ import threading
 import traceback
 import tracemalloc
 from io import BytesIO
+from itertools import islice
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
@@ -22,6 +23,7 @@ from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig
 from scrapfly import api, api_response, async_client, client
 from scrapfly.api import ScrapflyApi
 from scrapfly.api_response import ApiResponse
+from scrapfly.crawler.warc_utils import parse_warc
 from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, HttpError, ScrapflyCrawlerError, ScrapflyError, ScreenshotAPIError
 
 pytestmark = pytest.mark.unit
@@ -1328,27 +1330,85 @@ def test_crawl_read_iter(urls, without_content, batches, lists, monkeypatch):
     assert server.paths.count('artifact') == (1 if read else 0)
 
 
+def warc_record(url: str, status: str = '200 OK', content: str = '<h1>Product</h1>', kind: str = 'response', duration: str = '1.5') -> str:
+    """A record of a crawl's WARC, whose answer names URL in a header."""
+    answer = f'HTTP/1.1 {status}\r\nX-Page: {url}\r\n\r\n{content}'
+
+    return (
+        f'WARC/1.0\r\nWARC-Type: {kind}\r\nWARC-Target-URI: {url}\r\nWARC-Scrape-Duration: {duration}\r\nWARC-Scrape-Log-Id: 01\r\n'
+        f'WARC-Scrape-Country: us\r\nContent-Type: application/http; msgtype=response\r\nContent-Length: {len(answer)}\r\n\r\n{answer}\r\n\r\n'
+    )
+
+
+def warc(records: List[str]) -> bytes:
+    return gzip.compress(''.join(records).encode())
+
+
 @pytest.mark.parametrize('read', [
     pytest.param(lambda crawl: [crawl.read(product_urls(2)[1], format='markdown')], id='read'),
     pytest.param(lambda crawl: list(crawl.read_iter('*/product/2', format='markdown')), id='read-iter'),
 ])
 def test_crawl_read_metadata(read, monkeypatch):
     """A page keeps the status, the headers and the scrape of its record in the WARC artifact, a later record unreadable or not."""
-    records = []
-
-    for url, status, duration in zip(product_urls(3), ('200 OK', '404 Not Found', '200 OK'), ('0.5', '1.5', 'unknown')):
-        answer = f'HTTP/1.1 {status}\r\nX-Page: {url}\r\n\r\n<h1>Product</h1>'
-        records.append(
-            f'WARC/1.0\r\nWARC-Type: response\r\nWARC-Target-URI: {url}\r\nWARC-Scrape-Duration: {duration}\r\nWARC-Scrape-Log-Id: 01\r\n'
-            f'WARC-Scrape-Country: us\r\nContent-Type: application/http; msgtype=response\r\nContent-Length: {len(answer)}\r\n\r\n{answer}\r\n\r\n'
-        )
-
-    server = CrawlServer(product_urls(2), warc=gzip.compress(''.join(records).encode()))
+    first, second, third = product_urls(3)
+    records = [warc_record(first, duration='0.5'), warc_record(second, '404 Not Found'), warc_record(third, duration='unknown')]
+    server = CrawlServer(product_urls(2), warc=warc(records))
 
     [page] = read_crawl(server, read, monkeypatch)
 
     assert (page.status_code, page.duration, page.log_id, page.country) == (404, 1.5, '01', 'us')
     assert page.headers['X-Page'] == product_urls(2)[1]
+
+
+@pytest.mark.parametrize('format, inner_format', [
+    pytest.param('html', 'html', id='html'),
+    pytest.param('html', 'markdown', id='markdown in html'),
+    pytest.param('markdown', 'markdown', id='markdown'),
+])
+@pytest.mark.parametrize('url', [
+    pytest.param(product_urls(5)[0], id='first page'),
+    pytest.param(product_urls(5)[4], id='last page'),
+    pytest.param('https://web-scraping.dev/missing', id='not in the crawl'),
+])
+def test_crawl_read_in_iteration(url, format, inner_format, monkeypatch):
+    """A page read in a loop over the pages leaves the loop as it is."""
+    server = CrawlServer(product_urls(5), warc=warc([warc_record(url) for url in product_urls(5)]))
+
+    def iterate(crawl):
+        urls = []
+
+        for page in islice(crawl.read_iter('*', format=format), 20):
+            crawl.read(url, format=inner_format)
+            urls.append(page.url)
+
+        return urls
+
+    assert read_crawl(server, iterate, monkeypatch) == product_urls(5)
+
+
+@pytest.mark.parametrize('source', [
+    pytest.param(lambda data: data, id='bytes'),
+    pytest.param(lambda data: gzip.GzipFile(fileobj=BytesIO(data)), id='gzip file'),
+])
+def test_warc_iterations(source):
+    """Iterations of one WARC side by side, and one after another left halfway, each give every record."""
+    first, second, third = product_urls(3)
+    parser = parse_warc(source(warc([
+        warc_record(first), warc_record(first, kind='revisit'), warc_record(second, kind='request'), warc_record(second), warc_record(third),
+    ])))
+
+    pairs = []
+    for left, right in zip(islice(parser.iter_responses(), 20), islice(parser.iter_responses(), 20)):
+        pairs.append((left.url, right.url))
+
+    half = islice(parser.iter_records(), 20)
+    next(half)
+    next(half)
+    whole = [(record.record_type, record.url) for record in islice(parser.iter_records(), 20)]
+
+    assert pairs == [(first, first), (second, second), (third, third)]
+    assert whole == [('response', first), ('request', second), ('response', second), ('response', third)]
+    assert [record.url for record in half] == [second, third]
 
 
 def test_crawl_read_iter_lazy(monkeypatch):

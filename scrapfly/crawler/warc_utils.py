@@ -104,9 +104,12 @@ class WarcParser:
         Yields:
             WarcRecord: Each record in the WARC file
         """
-        self._data.seek(0)
+        position = 0
 
         while True:
+            # Each iteration has its own position
+            self._data.seek(position)
+
             # Read WARC version line
             version_line = self._read_line()
             if not version_line or not version_line.startswith(b'WARC/'):
@@ -126,6 +129,7 @@ class WarcParser:
             # Skip trailing newlines
             self._read_line()
             self._read_line()
+            position = self._data.tell()
 
             # Parse the record
             record = self._parse_record(warc_headers, content_block)
