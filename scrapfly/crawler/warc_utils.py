@@ -95,6 +95,10 @@ class WarcParser:
                     pass  # Not gzipped or decompression failed
             self._data = BytesIO(warc_data)
         else:
+            magic = warc_data.read(2)
+            warc_data.seek(0)
+            if magic == b'\x1f\x8b':
+                warc_data = gzip.GzipFile(fileobj=warc_data)
             self._data = warc_data
 
     def iter_records(self) -> Iterator[WarcRecord]:
@@ -259,9 +263,9 @@ class WarcParser:
     def _extract_status_code(self, content_block: bytes) -> Optional[int]:
         """Extract HTTP status code from response"""
         try:
-            # Look for HTTP status line (e.g., "HTTP/1.1 200 OK")
+            # Look for HTTP status line (e.g., "HTTP/1.1 200 OK" or "HTTP/2 200")
             first_line = content_block.split(b'\r\n', 1)[0] if b'\r\n' in content_block else content_block.split(b'\n', 1)[0]
-            match = re.match(rb'HTTP/\d\.\d (\d+)', first_line)
+            match = re.match(rb'HTTP/\d(?:\.\d)? (\d+)', first_line)
             if match:
                 return int(match.group(1))
         except Exception:
