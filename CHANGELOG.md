@@ -13,9 +13,9 @@
   Cloud Browser's WebSocket (`cloud_browser`), in every request to a host that has a user name, in its URL or, except for
   `AsyncScrapflyClient`, in `.netrc`, in every request with a key no header can carry, in the requests you send through
   `http` or `http_session`, and in every request of a client whose `http_session` you replaced or gave an `auth`, an
-  `Authorization` header or an adapter of another class. A redirect to another host no longer carries the header: give the
-  client the final `host` and `cloud_browser_host`. A subclass that sends the requests itself gets the key in their
-  `headers`, no longer in their `params`.
+  `Authorization` header or an adapter of another class. A redirect to another host or port no longer carries the header:
+  give the client the final `host` and `cloud_browser_host`. A subclass that sends the requests itself gets the key in
+  their `headers`, no longer in their `params`.
 
 ### Fixed
 
