@@ -292,10 +292,9 @@ class CrawlerUrlsResponse:
     line. This class parses that stream into a materialised ``List`` of
     :class:`CrawlerUrlEntry` records for caller convenience.
 
-    Pagination: the wire protocol carries no global ``total``, and the API
-    forwards only the status filter to the crawler, so ``page`` and
-    ``per_page`` are echoes of the caller's request parameters over a body
-    that already holds the whole server-side page.
+    Pagination: the wire protocol carries no global ``total``. ``page`` and
+    ``per_page`` are those of the request, and a page with fewer URLs than
+    ``per_page`` is the last one.
 
     Attributes:
         urls: List of :class:`CrawlerUrlEntry` records on this page

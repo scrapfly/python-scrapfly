@@ -30,6 +30,23 @@ class WarcRecord:
     status_code: Optional[int]  # HTTP status code (for response records)
     warc_headers: Dict[str, str]  # WARC-specific headers
 
+    @property
+    def duration(self) -> Optional[float]:
+        """The duration of the scrape in seconds"""
+        duration = (self.warc_headers or {}).get('WARC-Scrape-Duration')
+
+        return float(duration) if duration else None
+
+    @property
+    def log_id(self) -> Optional[str]:
+        """The log ID of the scrape"""
+        return (self.warc_headers or {}).get('WARC-Scrape-Log-Id')
+
+    @property
+    def country(self) -> Optional[str]:
+        """The proxy country of the scrape"""
+        return (self.warc_headers or {}).get('WARC-Scrape-Country')
+
     def __repr__(self):
         return f"WarcRecord(type={self.record_type}, url={self.url}, status={self.status_code})"
 

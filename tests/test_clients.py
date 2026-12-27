@@ -10,7 +10,7 @@ import traceback
 import tracemalloc
 from io import BytesIO
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -1202,6 +1202,232 @@ def test_read_batch_session(monkeypatch):
 
     assert sent == [('POST', f'{HOST}/crawl/0198aaaa/contents/batch', KEY, (7, 160))] * 5
     assert KEY not in ''.join(traceback.format_exception(raised.value))
+
+
+class CrawlServer:
+    """The API of a crawl that visited URLS, the ones of WITHOUT_CONTENT kept in no format; ERRORS answers the nth request of a path in its place."""
+
+    def __init__(self, urls: List[str], without_content=(), errors=None, warc: Optional[bytes] = None):
+        self.urls = urls
+        self.warc = warc
+        self.without_content = set(without_content)
+        self.errors = errors or {}
+        self.batches: List[List[str]] = []
+        self.paths: List[str] = []
+
+    def __call__(self, seen: Seen):
+        name = seen.path.removeprefix('/crawl/0198aaaa/')
+        self.paths.append(name)
+        error = self.errors.get((name, self.paths.count(name)))
+
+        if error is not None:
+            return error
+
+        if name == 'urls':
+            assert seen.query['status'] == ['visited']
+            size = int(seen.query['per_page'][0])
+            start = (int(seen.query['page'][0]) - 1) * size
+
+            return 200, {'content-type': 'text/plain'}, ['\n'.join(self.urls[start:start + size]).encode()]
+
+        if name == 'contents/batch':
+            assert seen.query['formats'] == ['markdown']
+            asked = seen.body.decode().split('\n')
+            self.batches.append(asked)
+            body = ''
+
+            # The answer keeps the order of the crawl, whatever the order asked
+            for url in dict.fromkeys(self.urls):
+                if url in asked and url not in self.without_content:
+                    body += f'--b1\r\nContent-Type: text/markdown\r\nContent-Location: {url}\r\nX-Scrapfly-Content-Format: markdown\r\n\r\n# {url}\r\n'
+
+            return 200, MULTIPART, [f'{body}--b1--\r\n'.encode()]
+
+        assert name == 'artifact'
+
+        if self.warc is not None:
+            return 200, {'content-type': 'application/gzip'}, [self.warc]
+
+        return json_reply({'message': 'No artifacts found'}, status=404)
+
+
+def product_urls(count: int) -> List[str]:
+    return [f'https://web-scraping.dev/product/{number}' for number in range(1, count + 1)]
+
+
+def read_crawl(server, read, monkeypatch):
+    """What READ gives of a started crawl whose API is SERVER."""
+    async def scenario(scrapfly):
+        crawl = Crawl(scrapfly, CrawlerConfig(url='https://web-scraping.dev/'))
+        crawl._uuid = '0198aaaa'
+
+        return read(crawl)
+
+    return run('sync', server, scenario, monkeypatch)[0]
+
+
+def read_iter_urls(crawl) -> List[str]:
+    """The URLs that read_iter gives for the products, each with its own content."""
+    urls = []
+
+    for page in crawl.read_iter('*/product/*', format='markdown'):
+        assert page.content == f'# {page.url}'
+        urls.append(page.url)
+
+    return urls
+
+
+# A URL with a part that a mail header would decode.
+ENCODED_WORD = 'https://web-scraping.dev/product/3?name=?utf-8?q?x?='
+
+UNAUTHORIZED = json_reply({'code': 'ERR::API::UNAUTHORIZED', 'message': 'Invalid API key'}, status=401)
+
+
+@pytest.mark.parametrize('url, content', [
+    pytest.param(product_urls(25)[10], '# https://web-scraping.dev/product/11', id='eleventh page'),
+    pytest.param('https://web-scraping.dev/product/2?name=é', '# https://web-scraping.dev/product/2?name=é', id='not ascii'),
+    pytest.param(ENCODED_WORD, f'# {ENCODED_WORD}', id='encoded word'),
+    pytest.param('https://web-scraping.dev/missing', None, id='not in the crawl'),
+    pytest.param(product_urls(25)[2], None, id='format not kept'),
+])
+def test_crawl_read(url, content, monkeypatch):
+    """Crawl.read asks for its one URL, wherever it is in the crawl."""
+    server = CrawlServer([*product_urls(25), PRODUCTS[1], ENCODED_WORD], without_content=[product_urls(25)[2]])
+
+    page = read_crawl(server, lambda crawl: crawl.read(url, format='markdown'), monkeypatch)
+
+    assert server.batches == [[url]]
+    assert (page and page.content) == content
+
+
+@pytest.mark.parametrize('urls, without_content, batches, lists', [
+    pytest.param([], [], [], 1, id='empty crawl'),
+    pytest.param(['https://web-scraping.dev/', 'https://web-scraping.dev/products'], [], [], 1, id='no match'),
+    pytest.param(['https://web-scraping.dev/', *product_urls(25)], [], [25], 1, id='one batch'),
+    pytest.param(product_urls(100), [], [50, 50], 1, id='full batches'),
+    pytest.param([*product_urls(3), PRODUCTS[1], ENCODED_WORD], [], [5], 1, id='not ascii, encoded word'),
+    pytest.param([*product_urls(3), 'https://web-scraping.dev/product/4?name=' + 'chocolate-' * 300], [], [4], 1, id='long URL'),
+    pytest.param([*product_urls(3), *product_urls(3)], [], [3], 1, id='listed twice'),
+    pytest.param([*product_urls(1000), *product_urls(3)], [], [50] * 20, 2, id='listed twice, two lists'),
+    pytest.param(product_urls(100), product_urls(3), [50, 50], 1, id='short batch'),
+    pytest.param(product_urls(120), product_urls(100)[50:], [50, 50, 20], 1, id='empty batch'),
+    pytest.param(product_urls(1000), [], [50] * 20, 2, id='full list'),
+    pytest.param(product_urls(1010), [], [50] * 20 + [10], 2, id='two lists'),
+    pytest.param([f'https://web-scraping.dev/page/{number}' for number in range(1000)] + product_urls(2), [], [2], 2, id='first list without a match'),
+])
+def test_crawl_read_iter(urls, without_content, batches, lists, monkeypatch):
+    """Crawl.read_iter gives every matching page that has content, once, in the order of the crawl."""
+    server = CrawlServer(urls, without_content)
+
+    read = read_crawl(server, read_iter_urls, monkeypatch)
+
+    assert read == [url for url in dict.fromkeys(urls) if '/product/' in url and url not in without_content]
+    assert [len(batch) for batch in server.batches] == batches
+    assert server.paths.count('urls') == lists
+    assert server.paths.count('artifact') == (1 if read else 0)
+
+
+@pytest.mark.parametrize('read', [
+    pytest.param(lambda crawl: [crawl.read(product_urls(2)[1], format='markdown')], id='read'),
+    pytest.param(lambda crawl: list(crawl.read_iter('*/product/2', format='markdown')), id='read-iter'),
+])
+def test_crawl_read_metadata(read, monkeypatch):
+    """A page keeps the status, the headers and the scrape of its record in the WARC artifact, a later record unreadable or not."""
+    records = []
+
+    for url, status, duration in zip(product_urls(3), ('200 OK', '404 Not Found', '200 OK'), ('0.5', '1.5', 'unknown')):
+        answer = f'HTTP/1.1 {status}\r\nX-Page: {url}\r\n\r\n<h1>Product</h1>'
+        records.append(
+            f'WARC/1.0\r\nWARC-Type: response\r\nWARC-Target-URI: {url}\r\nWARC-Scrape-Duration: {duration}\r\nWARC-Scrape-Log-Id: 01\r\n'
+            f'WARC-Scrape-Country: us\r\nContent-Type: application/http; msgtype=response\r\nContent-Length: {len(answer)}\r\n\r\n{answer}\r\n\r\n'
+        )
+
+    server = CrawlServer(product_urls(2), warc=gzip.compress(''.join(records).encode()))
+
+    [page] = read_crawl(server, read, monkeypatch)
+
+    assert (page.status_code, page.duration, page.log_id, page.country) == (404, 1.5, '01', 'us')
+    assert page.headers['X-Page'] == product_urls(2)[1]
+
+
+def test_crawl_read_iter_lazy(monkeypatch):
+    """No page is asked for before the caller reaches it."""
+    server = CrawlServer(product_urls(1010))
+
+    def read(crawl):
+        pages = crawl.read_iter('*/product/*', format='markdown')
+        assert server.paths == []
+
+        for _ in range(50):
+            next(pages)
+
+        assert server.paths == ['urls', 'contents/batch', 'artifact']
+        next(pages)
+
+    read_crawl(server, read, monkeypatch)
+
+    assert server.paths == ['urls', 'contents/batch', 'artifact', 'contents/batch']
+
+
+@pytest.mark.parametrize('read, empty, failed', [
+    pytest.param(lambda crawl: crawl.read(product_urls(1)[0], format='markdown'), None, 'contents/batch', id='read'),
+    pytest.param(read_iter_urls, [], 'urls', id='read-iter list'),
+    pytest.param(read_iter_urls, [], 'contents/batch', id='read-iter contents'),
+])
+@pytest.mark.parametrize('error, reason', [
+    pytest.param(UNAUTHORIZED, r'Invalid API key.*, HTTP 401\)$', id='unauthorized'),
+    pytest.param(json_reply({'error': 'Crawl not found'}, status=404), r'Crawl not found.*, HTTP 404\)$', id='unknown crawl'),
+    pytest.param(json_reply({'message': 'Too many requests'}, status=429), r'Too many requests.*, HTTP 429\)$', id='rate limit'),
+    pytest.param(json_reply({'message': 'Unavailable'}, status=503), r'Unavailable.*, HTTP 503\)$', id='unavailable'),
+    pytest.param((502, {'content-type': 'text/html'}, [b'<html>\n' + b'Bad Gateway ' * 1000]), r'<html> Bad Gateway .*, HTTP 502\)$', id='bad gateway'),
+    pytest.param(DROP, 'could not be read: ConnectionError$', id='dropped'),
+])
+def test_crawl_read_first_error(read, empty, failed, error, reason, monkeypatch, caplog):
+    """A read that fails before its first page is empty, with one short warning that holds no key."""
+    server = CrawlServer(product_urls(1), errors={(failed, attempt): error for attempt in range(1, 6)})
+
+    assert read_crawl(server, read, monkeypatch) == empty
+
+    [warning] = caplog.messages
+    assert re.search(reason, warning)
+    assert len(warning) < 400
+    assert KEY not in caplog.text
+    assert HOST not in warning
+
+
+@pytest.mark.parametrize('urls, failed, given', [
+    pytest.param(product_urls(60), ('contents/batch', 2), 50, id='second batch'),
+    pytest.param(product_urls(1010), ('urls', 2), 1000, id='second list'),
+    pytest.param([f'https://web-scraping.dev/page/{number}' for number in range(1000)], ('urls', 2), 0, id='second list, no match in the first'),
+])
+def test_crawl_read_iter_later_error(urls, failed, given, monkeypatch):
+    """An error after the first page of the crawl is raised."""
+    read = []
+
+    def iterate(crawl):
+        for page in crawl.read_iter('*/product/*', format='markdown'):
+            read.append(page.url)
+
+    with pytest.raises(ScrapflyError) as raised:
+        read_crawl(CrawlServer(urls, errors={failed: UNAUTHORIZED}), iterate, monkeypatch)
+
+    assert raised.value.http_status_code == 401
+    assert len(read) == given
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('page, query', [
+    pytest.param({}, {'format': ['html']}, id='default'),
+    pytest.param({'limit': 50, 'offset': 0}, {'format': ['html'], 'limit': ['50'], 'offset': ['0']}, id='first page'),
+    pytest.param({'limit': 50, 'offset': 100}, {'format': ['html'], 'limit': ['50'], 'offset': ['100']}, id='third page'),
+])
+def test_crawl_contents_page(kind, page, query):
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.get_crawl_contents('0198aaaa', **page))
+
+    _, [seen] = run(kind, lambda seen: ANSWERS[seen.path], scenario)
+
+    assert seen.query == query
 
 
 # One call of each kind of id that goes into a path, and every schedule call, the id given.

@@ -1571,28 +1571,31 @@ class ScrapflyApi(ScheduleClientMixin):
     def get_crawl_contents(
         self,
         uuid: str,
-        format: ContentFormat = 'html'
+        format: ContentFormat = 'html',
+        limit: Optional[int] = None,
+        offset: Optional[int] = None
     ) -> Steps[Dict[str, Any]]:
         """
-        Get crawl contents in a specific format
+        Get a page of crawl contents
 
-        Retrieves extracted content from crawled pages in the format(s) specified
-        in your crawl configuration (via content_formats parameter).
+        Every format the crawl kept is returned for each URL. A URL without content
+        is left out after the page is cut: a short or empty page is not the last one.
+        Add ``limit`` to ``offset`` until it reaches the crawl's ``state.urls_visited``.
 
         :param uuid: Crawler job UUID
         :param format: Content format - 'html', 'clean_html', 'markdown', 'axtree', 'json', 'text',
-                      'extracted_data', 'page_metadata'
-        :return: Dictionary with format {"contents": {url: content, ...}, "links": {...}}
+                      'extracted_data', 'page_metadata'. The other formats are returned too
+        :param limit: URLs in the page, 50 at most, 10 when it is None
+        :param offset: URLs to skip, none when it is None
+        :return: Dictionary with format {"contents": {url: {format: content, ...}, ...}, "links": {...}}
 
         Example:
             ```python
-            # Get all content in markdown format
-            result = client.get_crawl_contents(uuid, format='markdown')
-            contents = result['contents']
+            result = client.get_crawl_contents(uuid, format='markdown', limit=50)
 
-            # Access specific URL
-            for url, content in contents.items():
-                print(f"{url}: {len(content)} chars")
+            for url, content in result['contents'].items():
+                if 'markdown' in content:
+                    print(f"{url}: {len(content['markdown'])} chars")
             ```
         """
         timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_API_READ_TIMEOUT)
@@ -1601,6 +1604,12 @@ class ScrapflyApi(ScheduleClientMixin):
             'key': self.key,
             'format': format
         }
+
+        if limit is not None:
+            params['limit'] = limit
+
+        if offset is not None:
+            params['offset'] = offset
 
         response = yield Call(tries=5, 
             method='GET',
@@ -1722,7 +1731,11 @@ class ScrapflyApi(ScheduleClientMixin):
                 continue
 
             # Get the URL from Content-Location header
-            content_location = part.get('Content-Location')
+            content_location = None
+            for name, value in part.raw_items():
+                if name.lower() == 'content-location':
+                    content_location = value.encode('ascii', 'surrogateescape').decode('utf-8', 'replace').strip()
+
             if not content_location:
                 continue
 
@@ -1776,16 +1789,14 @@ class ScrapflyApi(ScheduleClientMixin):
         'skipped'. JSON is not offered on the success path, the endpoint being
         sized for millions of records per job.
 
-        ``page`` and ``per_page`` are sent for parity with the other SDKs and
-        echoed on the response, but the API forwards only the status filter to
-        the crawler, so one call answers with the whole server-side page.
+        A page with fewer URLs than ``per_page`` is the last one.
 
         :param uuid: Crawler job UUID
         :param status: URL status filter - 'visited', 'pending', 'failed',
                        'skipped'. None leaves the server default ('visited').
         :param page: 1-based page number
-        :param per_page: Page size
-        :return: CrawlerUrlsResponse with the parsed entries and the echoed pagination
+        :param per_page: Page size, 1000 at most
+        :return: CrawlerUrlsResponse with the parsed entries of the page
 
         Example:
             ```python

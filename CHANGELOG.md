@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `get_crawl_contents` takes `limit` and `offset`, on both clients.
+- `WarcRecord` has `duration`, `log_id` and `country`, the scrape's metadata in the WARC record.
+
+### Changed
+
+- `Crawl.read` and `Crawl.read_iter`, in any format but `html`, log a warning when a failed request leaves them without
+  content.
+
+### Fixed
+
+- `Crawl.read`, in any format but `html`, finds every page of the crawl: it returned `None` for a page after the tenth.
+- `Crawl.read_iter`, in any format but `html`, goes on to the last page of the crawl: it stopped after the first ten. An
+  error after the first list of URLs and the first contents of its matches is raised.
+- `Crawl.read_batch` keeps the URL of a page as the crawl has it: a URL with a part such as `=?utf-8?q?x?=` was altered.
+
 ## 2.3.0 (2026-12-27)
 
 ### Added
