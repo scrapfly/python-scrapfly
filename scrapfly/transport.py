@@ -14,8 +14,10 @@ from typing import (
     TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Concatenate, Generator, Generic, Iterable, Iterator,
     Optional, ParamSpec, Protocol, TypeVar, Union, get_args, get_origin, overload,
 )
+from urllib.parse import urlsplit
 
 from requests import RequestException, Response
+from requests.utils import get_netrc_auth
 
 if TYPE_CHECKING:
     from .async_client import AsyncScrapflyClient
@@ -24,6 +26,37 @@ if TYPE_CHECKING:
 T = TypeVar('T')
 R = TypeVar('R')
 P = ParamSpec('P')
+
+
+def authorized_options(url: str, options: dict[str, Any], *, netrc: bool = False) -> dict[str, Any]:
+    """
+    The options of a request with the key of their params in `Authorization: Bearer`, a header dropped on a redirect to
+    another host. They are returned as they are, key in the params, when no header can carry the key and when the host
+    has a user, who takes that header: in its URL or, with `netrc`, in the netrc file requests reads.
+    """
+    params = dict(options.get('params') or {})
+    key = params.pop('key', None)
+
+    if not isinstance(key, str) or not key.strip():
+        return options
+
+    if not key.isascii() or not key.isprintable():
+        return options
+
+    if '@' in urlsplit(url).netloc:
+        return options
+
+    if netrc and get_netrc_auth(url):
+        return options
+
+    headers = dict(options.get('headers') or {})
+    headers['authorization'] = f'Bearer {key.strip()}'
+
+    authorized = dict(options)
+    authorized['params'] = params
+    authorized['headers'] = headers
+
+    return authorized
 
 
 class Call:
@@ -100,7 +133,7 @@ KEY_IN_URL = re.compile(r'(?<=[?&]key=)[^&\s\'")]+')
 def without_key(error: BaseException) -> BaseException:
     """The error with the API key masked, or the error itself when it does not print one.
 
-    requests puts the request URL in a connection error message, query and key included.
+    requests puts the request URL in a connection error message, with its query, which has the key when no header does.
     """
     message = str(error)
     if not KEY_IN_URL.search(message):

@@ -1468,7 +1468,8 @@ class TestCrawlerSearchTransport:
 
         assert captured['method'] == 'POST'
         assert captured['url'] == 'https://api.scrapfly.io/crawl/search'
-        assert captured['params'] == {'key': client.key}
+        assert captured['params'] == {}
+        assert captured['headers']['authorization'] == f'Bearer {client.key}'
         assert captured['json'] == {
             'query': 'TLS fingerprint',
             'crawl_ids': ['0198aaaa', '0198bbbb'],
@@ -1910,7 +1911,8 @@ class TestCrawlerRefreshTransport:
 
         assert captured['method'] == 'POST'
         assert captured['url'] == 'https://api.scrapfly.io/crawl/0198aaaa/refresh'
-        assert captured['params'] == {'key': client.key}
+        assert captured['params'] == {}
+        assert captured['headers']['authorization'] == f'Bearer {client.key}'
 
         assert state.enabled is True
         assert state.status == 'SCHEDULED'
@@ -1971,7 +1973,8 @@ class TestCrawlerRefreshTransport:
 
         assert captured['method'] == 'GET'
         assert captured['url'] == 'https://api.scrapfly.io/crawl/0198aaaa/refresh/history'
-        assert captured['params'] == {'key': client.key, 'limit': 5}
+        assert captured['params'] == {'limit': 5}
+        assert captured['headers']['authorization'] == f'Bearer {client.key}'
 
         assert [entry.generation for entry in history] == [1, 2]
         assert history[0].changed == 0
@@ -2143,11 +2146,11 @@ class TestCrawlerUrlsTransport:
         assert captured['method'] == 'GET'
         assert captured['url'] == 'https://api.scrapfly.io/crawl/0198aaaa/urls'
         assert captured['params'] == {
-            'key': client.key,
             'page': 2,
             'per_page': 50,
             'status': 'visited',
         }
+        assert captured['headers']['authorization'] == f'Bearer {client.key}'
         # Error envelopes are JSON on every endpoint, this one included.
         assert captured['headers']['Accept'] == 'text/plain, application/json'
 

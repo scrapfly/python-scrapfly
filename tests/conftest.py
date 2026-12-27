@@ -18,6 +18,12 @@ def live_api_credentials_available() -> bool:
     return bool(key) and key != PLACEHOLDER_KEY
 
 
+@pytest.fixture(autouse=True)
+def netrc(monkeypatch, tmp_path):
+    """No netrc file of the machine signs in a request of a test, or of a process it starts."""
+    monkeypatch.setenv('NETRC', str(tmp_path / 'netrc'))
+
+
 def pytest_collection_modifyitems(config, items):
     if live_api_credentials_available():
         return

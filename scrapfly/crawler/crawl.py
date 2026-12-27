@@ -25,6 +25,7 @@ from .crawler_response import (
 )
 from .crawl_content import CrawlContent
 from ..errors import ScrapflyCrawlerError
+from ..transport import authorized_options
 
 logger = logging.getLogger(__name__)
 
@@ -942,11 +943,12 @@ class Crawl:
 
         # Make request
         import requests
+        options = authorized_options(url, {'params': params, 'headers': {'Content-Type': 'text/plain'}}, netrc=True)
         response = requests.post(
             url,
-            params=params,
+            params=options['params'],
             data=body.encode('utf-8'),
-            headers={'Content-Type': 'text/plain'},
+            headers=options['headers'],
             verify=self._client.verify
         )
 

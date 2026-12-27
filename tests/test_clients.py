@@ -191,7 +191,8 @@ def test_scrape_reads_the_envelope(kind):
     assert (seen[0].method, seen[0].path) == ('GET', '/scrape')
     assert seen[0].query['url'] == ['https://web-scraping.dev/product/1']
     assert seen[0].query['render_js'] == ['true']
-    assert seen[0].query['key'] == [KEY]
+    assert 'key' not in seen[0].query
+    assert seen[0].headers['authorization'] == f'Bearer {KEY}'
 
 
 def test_both_clients_send_the_same_request():
@@ -272,7 +273,7 @@ def test_large_content_is_fetched_before_the_response_is_built(kind):
         if seen.path == '/scrape':
             return json_reply(envelope(HOST + '/scrape/clob/01', format='clob'))
 
-        assert seen.path == '/scrape/clob/01' and seen.query['key'] == [KEY]
+        assert seen.path == '/scrape/clob/01' and seen.headers['authorization'] == f'Bearer {KEY}'
 
         return 200, {'content-type': 'text/plain'}, [b'large ', b'text']
 
@@ -852,7 +853,7 @@ def test_a_cloud_browser_call_sends_its_method_to_the_path_of_its_id(kind, call,
     got, seen = run(kind, lambda seen: json_reply(answer), scenario)
 
     assert got == answer
-    assert [(s.method, s.path, s.query['key']) for s in seen] == [(method, path, [KEY])]
+    assert [(s.method, s.path, s.query, s.headers['authorization']) for s in seen] == [(method, path, {}, f'Bearer {KEY}')]
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
@@ -959,8 +960,8 @@ def test_a_call_sends_each_id_as_one_escaped_path_segment(kind, call, method, pa
 def test_a_crawl_batch_read_sends_its_uuid_as_one_escaped_path_segment(monkeypatch):
     posted = []
 
-    def post(url, **options):
-        posted.append(url)
+    def post(url, params, headers, **options):
+        posted.append((urlsplit(url).path, params, headers['authorization']))
 
         raise requests.ConnectionError('dropped')
 
@@ -974,7 +975,7 @@ def test_a_crawl_batch_read_sends_its_uuid_as_one_escaped_path_segment(monkeypat
 
     run('sync', lambda seen: json_reply({'crawler_uuid': ODD_ID, 'status': 'PENDING'}, status=201), scenario)
 
-    assert [urlsplit(url).path for url in posted] == ['/crawl/' + ODD_ID_ESCAPED + '/contents/batch']
+    assert posted == [('/crawl/' + ODD_ID_ESCAPED + '/contents/batch', {'formats': 'html'}, f'Bearer {KEY}')]
 
 
 # One call of each kind of id that goes into a path, and every schedule call, the id given.
@@ -1161,9 +1162,9 @@ def test_a_connection_error_does_not_print_the_key(kind):
 
     async def main():
         if kind == 'sync':
-            return ScrapflyClient(key=key, host='http://127.0.0.1:1').account()
+            return ScrapflyClient(key=key, host='http://user:secret@127.0.0.1:1').account()
 
-        async with AsyncScrapflyClient(key=key, host='http://127.0.0.1:1') as scrapfly:
+        async with AsyncScrapflyClient(key=key, host='http://user:secret@127.0.0.1:1') as scrapfly:
             return await scrapfly.account()
 
     with pytest.raises((requests.ConnectionError, httpx.ConnectError)) as raised:
@@ -1179,6 +1180,8 @@ def test_an_http_error_does_not_print_the_key(kind):
     import traceback
 
     async def scenario(scrapfly):
+        scrapfly.host = 'https://user:secret@api.scrapfly.test'
+
         return await resolve(scrapfly.account())
 
     with pytest.raises(requests.HTTPError) as raised:

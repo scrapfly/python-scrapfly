@@ -11,7 +11,7 @@ from requests.utils import get_encoding_from_headers
 from .api import ScrapflyApi
 from .api_response import ScrapeApiResponse
 from .scrape_config import ScrapeConfig
-from .transport import Call, Sleep, Steps, Streamed, retry_delay, signed, without_key
+from .transport import Call, Sleep, Steps, Streamed, authorized_options, retry_delay, signed, without_key
 
 
 class AsyncScrapflyClient(ScrapflyApi):
@@ -74,7 +74,7 @@ class AsyncScrapflyClient(ScrapflyApi):
             except StopIteration as done:
                 return done.value
             except requests.RequestException as error:
-                # raise_for_status() prints the request URL, key included.
+                # raise_for_status() prints the request URL, with the key when it is in the query.
                 masked = without_key(error)
                 if masked is error:
                     raise
@@ -106,7 +106,7 @@ class AsyncScrapflyClient(ScrapflyApi):
                 await asyncio.sleep(retry_delay(attempt))
 
     async def _send(self, call: Call) -> requests.Response:
-        options = call.options
+        options = authorized_options(call.url, call.options)
         # requests encodes the query, the body and the multipart exactly as ScrapflyClient sends them.
         # Session.request drops a header set to None, prepare() alone rejects it.
         prepared = requests.Request(

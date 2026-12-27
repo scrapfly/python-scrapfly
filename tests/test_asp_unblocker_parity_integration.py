@@ -162,7 +162,7 @@ def redact(text: str) -> str:
 
     Every failure message below routes through here. A CI log is frequently
     world-readable and retained for months, and the key is on the query string
-    of every URL this module touches — including the one inside a requests
+    of the raw leg's URL and of any SDK request no header signs — including the one inside a requests
     exception's own repr.
     """
     if not API_KEY:
@@ -177,7 +177,7 @@ def _install_log_redaction() -> None:
     The SDK's own retry logging is the leak that matters. `client.scrape` is
     wrapped in `@backoff.on_exception(..., max_tries=5)`, and on a network
     failure the `backoff` logger emits the requests exception verbatim — which
-    embeds the full request URL, key included, five times per leg. Redacting
+    embeds the full request URL, with the key when it is in the query. Redacting
     only this module's assertion messages would leave that untouched in the
     captured-log section of a failing run.
 

@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 PAGES = 3
+KEY = 'scp-test-0000'
 
 
 class FakeApi(BaseHTTPRequestHandler):
@@ -21,6 +22,9 @@ class FakeApi(BaseHTTPRequestHandler):
     def do_GET(self):
         split = urlsplit(self.path)
         query = parse_qs(split.query)
+
+        if split.path != '/plain' and (self.headers.get_all('Authorization') != [f'Bearer {KEY}'] or 'key' in query):
+            return self._json({'message': 'no key in the header'}, status=401)
 
         if split.path == '/account':
             return self._json({'account': {'suspended': False}, 'subscription': {'max_concurrency': 4}, 'project': {'concurrency_limit': None}})
@@ -124,7 +128,7 @@ def main(mode: str):
             plain.append(response.css('h1::text').get())
 
     settings = {
-        'SCRAPFLY_API_KEY': 'scp-test-0000',
+        'SCRAPFLY_API_KEY': KEY,
         'SCRAPFLY_HOST': f'http://127.0.0.1:{server.server_port}',
         'LOG_LEVEL': 'ERROR',
         'TELNETCONSOLE_ENABLED': False,

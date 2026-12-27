@@ -13,6 +13,8 @@ from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Tuple
 import requests
 import urllib3
 from requests import Response, Session
+from requests.adapters import HTTPAdapter
+from requests.structures import CaseInsensitiveDict
 
 # Every name this module held before the API moved to api.py.
 from . import __version__
@@ -24,7 +26,7 @@ from .extraction_config import ExtractionConfig
 from .schedule import CreateScheduleRequest, UpdateScheduleRequest, ScheduleRecurrence, ScheduleEnd, ScheduleAPIError, Schedule
 from .scrape_config import ScrapeConfig
 from .screenshot_config import ScreenshotConfig
-from .transport import Call, Sleep, Steps, Streamed, retry_delay, signed, without_key
+from .transport import Call, Sleep, Steps, Streamed, authorized_options, retry_delay, signed, without_key
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +65,17 @@ class ScrapflyClient(ScrapflyApi):
     def _init_transport(self):
         self.async_executor = ThreadPoolExecutor()
         self.http_session = None
+        # The session open() made, and the one the requests go through.
+        self._own_session: Optional[Session] = None
+        self._sending_session: Optional[Session] = None
 
         if self.debug is True:
             http.client.HTTPConnection.debuglevel = 5
 
     @cached_property
     def _http_handler(self):
+        self._sending_session = self.http_session
+
         return partial(self.http_session.request if self.http_session else requests.request)
 
     @property
@@ -106,7 +113,7 @@ class ScrapflyClient(ScrapflyApi):
             except StopIteration as done:
                 return done.value
             except requests.RequestException as error:
-                # raise_for_status() prints the request URL, key included.
+                # raise_for_status() prints the request URL, with the key when it is in the query.
                 masked = without_key(error)
                 if masked is error:
                     raise
@@ -119,15 +126,50 @@ class ScrapflyClient(ScrapflyApi):
             except BaseException as error:
                 value, send = error, steps.throw
 
+    def _is_session_changed(self) -> bool:
+        """Whether the requests go through a session that may send an Authorization of the caller's own."""
+        session = self._sending_session
+
+        if session is None:
+            return False
+
+        if session is not self._own_session or session.auth is not None:
+            return True
+
+        if 'authorization' in CaseInsensitiveDict(session.headers):
+            return True
+
+        for adapter in session.adapters.values():
+            if type(adapter) is not HTTPAdapter:
+                return True
+
+        return False
+
+    def _request_options(self, call: Call) -> Dict[str, Any]:
+        """The options `call` is sent with: its key in a header, or in the query of a session the caller changed."""
+        if self._is_session_changed():
+            return call.options
+
+        options = authorized_options(call.url, call.options, netrc=True)
+
+        if options is not call.options and self._sending_session is not None:
+            # requests leaves out a param set to None: the session's own key.
+            options['params']['key'] = None
+
+        return options
+
     def _perform(self, step: Call | Sleep) -> Optional[Response]:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
 
             return None
 
+        handler = self._http_handler
+        options = self._request_options(step)
+
         for attempt in range(step.tries):
             try:
-                return self._http_handler(method=step.method, url=step.url, **step.options)
+                return handler(method=step.method, url=step.url, **options)
             except (*NetworkError, requests.RequestException) as error:
                 retries = isinstance(error, NetworkError) and attempt + 1 < step.tries
 
@@ -142,7 +184,7 @@ class ScrapflyClient(ScrapflyApi):
                 if masked is error:
                     raise
 
-                # The chained urllib3 errors print the key too.
+                # The chained urllib3 errors print that URL too.
                 raise masked from None
 
     # The private methods of the client before ScrapflyApi, still called by the Scrapy downloader and subclasses.
@@ -178,6 +220,9 @@ class ScrapflyClient(ScrapflyApi):
             self.http_session.headers['accept-encoding'] = self.body_handler.content_encoding
             self.http_session.headers['accept'] = self.body_handler.accept
             self.http_session.headers['user-agent'] = self.ua
+            # Once a request is sent, the handler keeps the session it went through.
+            if self._sending_session is None:
+                self._own_session = self.http_session
 
     def close(self):
         if self.http_session is not None:

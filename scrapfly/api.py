@@ -1004,7 +1004,7 @@ class ScrapflyApi(ScheduleClientMixin):
             seen_correlations[cfg.correlation_id] = idx
             config_by_correlation[cfg.correlation_id] = cfg
 
-            # Drop `key` (batch key goes in the URL); pass everything
+            # Drop `key`: the batch request carries it; pass everything
             # else as a flat query-param dict. The server feeds each
             # entry through NewScrapeConfigFromRequest identically to
             # a /scrape call, so the wire contract is identical.
@@ -1419,7 +1419,7 @@ class ScrapflyApi(ScheduleClientMixin):
         url = f'{self.host}/crawl'
         body = crawler_config.to_request_body()
 
-        logger.debug(f"Crawler API POST {url}?key=*** with a {'multipart' if 'files' in body else 'JSON'} body")
+        logger.debug(f"Crawler API POST {url} with a {'multipart' if 'files' in body else 'JSON'} body")
 
         response = yield Call(
             method='POST',
@@ -1467,7 +1467,7 @@ class ScrapflyApi(ScheduleClientMixin):
         response = yield Call(tries=5, 
             method='GET',
             url=f'{self.host}/crawl/{self._path_segment(uuid)}/status',
-            params={'key': self.key},  # key as query param (already correct)
+            params={'key': self.key},
             timeout=timeout,
             headers={'User-Agent': self.ua},
             verify=self.verify

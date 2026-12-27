@@ -17,6 +17,7 @@ from scrapy.utils.defer import deferred_from_coro, maybe_deferred_to_future
 
 from . import ScrapflyScrapyRequest, ScrapflySpider, ScrapflyScrapyResponse
 from .. import AsyncScrapflyClient, HttpError, ScrapeApiResponse, ScrapflyError
+from ..transport import authorized_options
 
 import logging as logger
 logger.getLogger(__name__)
@@ -150,6 +151,7 @@ class ScrapflyHTTPDownloader:
         from twisted.web.http_headers import Headers
 
         request_data = spider.scrapfly_client._scrape_request(scrape_config=request.scrape_config)
+        request_data = authorized_options(request_data['url'], request_data)
 
         uri = '%s?%s' % (request_data['url'], urlencode(request_data['params']))
 
