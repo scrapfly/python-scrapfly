@@ -123,6 +123,7 @@ def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None)
             response = requests.Response()
             response.status_code = status
             response.headers.update(reply_headers)
+            response.encoding = requests.utils.get_encoding_from_headers(response.headers)
             response.raw = _Chunks(chunks)
             response.url = prepared.url
             response.request = prepared
@@ -1228,7 +1229,7 @@ class CrawlServer:
             size = int(seen.query['per_page'][0])
             start = (int(seen.query['page'][0]) - 1) * size
 
-            return 200, {'content-type': 'text/plain'}, ['\n'.join(self.urls[start:start + size]).encode()]
+            return 200, {'content-type': 'text/plain; charset=utf-8'}, ['\n'.join(self.urls[start:start + size]).encode()]
 
         if name == 'contents/batch':
             assert seen.query['formats'] == ['markdown']
