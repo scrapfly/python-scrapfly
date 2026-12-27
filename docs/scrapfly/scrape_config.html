@@ -444,12 +444,11 @@ el.replaceWith(d);
                 for name, element in self.screenshots.items():
                     params[&#39;screenshots[%s]&#39; % name] = element
 
-            if self.screenshot_flags is not None:
-                self.screenshot_flags = [ScreenshotFlag(flag) for flag in self.screenshot_flags]
-                params[&#34;screenshot_flags&#34;] = &#34;,&#34;.join(flag.value for flag in self.screenshot_flags)
-            else:
                 if self.screenshot_flags is not None:
-                    logging.warning(&#39;Params &#34;screenshot_flags&#34; is ignored. Works only if screenshots is enabled&#39;)
+                    self.screenshot_flags = [ScreenshotFlag(flag) for flag in self.screenshot_flags]
+                    params[&#34;screenshot_flags&#34;] = &#34;,&#34;.join(flag.value for flag in self.screenshot_flags)
+            elif self.screenshot_flags is not None:
+                logging.warning(&#39;Params &#34;screenshot_flags&#34; is ignored. Works only if screenshots is enabled&#39;)
 
             if self.auto_scroll is True:
                 params[&#39;auto_scroll&#39;] = self._bool_to_http(self.auto_scroll)
@@ -1280,12 +1279,11 @@ construction still works.</p></div>
             for name, element in self.screenshots.items():
                 params[&#39;screenshots[%s]&#39; % name] = element
 
-        if self.screenshot_flags is not None:
-            self.screenshot_flags = [ScreenshotFlag(flag) for flag in self.screenshot_flags]
-            params[&#34;screenshot_flags&#34;] = &#34;,&#34;.join(flag.value for flag in self.screenshot_flags)
-        else:
             if self.screenshot_flags is not None:
-                logging.warning(&#39;Params &#34;screenshot_flags&#34; is ignored. Works only if screenshots is enabled&#39;)
+                self.screenshot_flags = [ScreenshotFlag(flag) for flag in self.screenshot_flags]
+                params[&#34;screenshot_flags&#34;] = &#34;,&#34;.join(flag.value for flag in self.screenshot_flags)
+        elif self.screenshot_flags is not None:
+            logging.warning(&#39;Params &#34;screenshot_flags&#34; is ignored. Works only if screenshots is enabled&#39;)
 
         if self.auto_scroll is True:
             params[&#39;auto_scroll&#39;] = self._bool_to_http(self.auto_scroll)

@@ -125,8 +125,9 @@ Spec: <a href="http://www.softwareishard.com/blog/har-12-spec/">http://www.softw
         if objects and &#39;log&#39; in objects[0]:
             self._data = objects[0]
             self._log = self._data.get(&#39;log&#39;, {})
-            # Remaining objects are the entries
-            self._entries = objects[1:] if len(objects) &gt; 1 else []
+            # A standard HAR keeps its entries in log.entries; Scrapfly
+            # streams them as the objects that follow the log.
+            self._entries = list(self._log.get(&#39;entries&#39;) or []) + objects[1:]
         else:
             # Fallback: standard HAR format
             self._data = json.loads(har_data) if isinstance(har_data, str) else {}

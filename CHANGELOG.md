@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.2 (2026-12-27)
+
+### Fixed
+
+- `HarArchive` reads the entries of a standard HAR, held in `log.entries`: `Crawl.har()` gave an archive without entries.
+- `WarcParser` reads a gzipped file object, and the status code of an `HTTP/2` status line.
+- `ScrapeConfig` logs a warning and leaves `screenshot_flags` out of the request when `screenshots` is not set: the API
+  ignores the flags without a screenshot.
+
 ## 2.4.1 (2026-12-27)
 
 ### Fixed

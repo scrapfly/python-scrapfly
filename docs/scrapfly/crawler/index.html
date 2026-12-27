@@ -8116,8 +8116,9 @@ class <code>WebhookEvents</code>. Scrapfly is the source of truth.</p></div>
         if objects and &#39;log&#39; in objects[0]:
             self._data = objects[0]
             self._log = self._data.get(&#39;log&#39;, {})
-            # Remaining objects are the entries
-            self._entries = objects[1:] if len(objects) &gt; 1 else []
+            # A standard HAR keeps its entries in log.entries; Scrapfly
+            # streams them as the objects that follow the log.
+            self._entries = list(self._log.get(&#39;entries&#39;) or []) + objects[1:]
         else:
             # Fallback: standard HAR format
             self._data = json.loads(har_data) if isinstance(har_data, str) else {}
@@ -8807,6 +8808,10 @@ def url(self) -&gt; str:
                     pass  # Not gzipped or decompression failed
             self._data = BytesIO(warc_data)
         else:
+            magic = warc_data.read(2)
+            warc_data.seek(0)
+            if magic == b&#39;\x1f\x8b&#39;:
+                warc_data = gzip.GzipFile(fileobj=warc_data)
             self._data = warc_data
 
     def iter_records(self) -&gt; Iterator[WarcRecord]:
@@ -8971,9 +8976,9 @@ def url(self) -&gt; str:
     def _extract_status_code(self, content_block: bytes) -&gt; Optional[int]:
         &#34;&#34;&#34;Extract HTTP status code from response&#34;&#34;&#34;
         try:
-            # Look for HTTP status line (e.g., &#34;HTTP/1.1 200 OK&#34;)
+            # Look for HTTP status line (e.g., &#34;HTTP/1.1 200 OK&#34; or &#34;HTTP/2 200&#34;)
             first_line = content_block.split(b&#39;\r\n&#39;, 1)[0] if b&#39;\r\n&#39; in content_block else content_block.split(b&#39;\n&#39;, 1)[0]
-            match = re.match(rb&#39;HTTP/\d\.\d (\d+)&#39;, first_line)
+            match = re.match(rb&#39;HTTP/\d(?:\.\d)? (\d+)&#39;, first_line)
             if match:
                 return int(match.group(1))
         except Exception:
