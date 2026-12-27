@@ -15,7 +15,7 @@ import shutil
 import time
 import warnings
 from email import policy
-from email.parser import BytesParser
+from email.parser import BytesFeedParser
 from io import BytesIO
 from typing import TextIO, Union, List, Dict, Optional, Set, Callable, Literal, Tuple, Any
 from urllib.parse import quote
@@ -45,6 +45,9 @@ NetworkError = (
     RequestExceptions.ConnectionError,
     RequestExceptions.ReadTimeout
 )
+
+# The answer of a batch of crawl contents is parsed in pieces of this size.
+BATCH_SLICE_BYTES = 8192
 
 class PromptEventDecoder:
     """
@@ -1700,11 +1703,15 @@ class ScrapflyApi(ScheduleClientMixin):
                 http_status_code=500
             )
 
-        # Parse multipart message
-        # Prepend Content-Type header to make it a valid email message for the parser
-        message_bytes = f"Content-Type: {content_type}\r\n\r\n".encode('utf-8') + response.content
-        parser = BytesParser(policy=policy.default)
-        message = parser.parsebytes(message_bytes)
+        # Feed the Content-Type header, then the body in slices
+        parser = BytesFeedParser(policy=policy.default)
+        parser.feed(f"Content-Type: {content_type}\r\n\r\n".encode('utf-8'))
+        body = response.content
+
+        for start in range(0, len(body), BATCH_SLICE_BYTES):
+            parser.feed(body[start:start + BATCH_SLICE_BYTES])
+
+        message = parser.close()
 
         # Extract content from each part
         result = {}

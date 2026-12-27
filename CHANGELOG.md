@@ -33,6 +33,7 @@
   The message of a refused request ends with the API's own message and code.
 - `Crawl.read_batch` reads a text content whose answer names no charset as UTF-8: every character outside ASCII was replaced
   by `\ufffd`.
+- `Crawl.read_batch` reads a large answer in less memory.
 
 ## 2.2.2 (2026-12-24)
 

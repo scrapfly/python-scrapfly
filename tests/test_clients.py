@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import traceback
+import tracemalloc
 from io import BytesIO
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Tuple
@@ -18,7 +19,7 @@ import requests
 import urllib3
 
 from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient, UpdateScheduleRequest
-from scrapfly import api_response, async_client, client
+from scrapfly import api, api_response, async_client, client
 from scrapfly.api import ScrapflyApi
 from scrapfly.api_response import ApiResponse
 from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, HttpError, ScrapflyCrawlerError, ScrapflyError, ScreenshotAPIError
@@ -1077,6 +1078,54 @@ def test_crawl_contents_batch(kind, formats, query):
     assert seen.headers['content-type'] == 'text/plain'
     assert seen.headers['user-agent'].startswith('ScrapflySDK/')
     assert seen.headers['authorization'] == f'Bearer {KEY}'
+
+
+@pytest.mark.parametrize('size', [
+    pytest.param(1, id='every byte apart'),
+    pytest.param(7, id='delimiter cut'),
+    pytest.param(1000, id='one slice'),
+])
+def test_crawl_contents_batch_slices(size, monkeypatch):
+    """A batch is read the same whatever the slices its parts and their delimiters are cut into."""
+    monkeypatch.setattr(api, 'BATCH_SLICE_BYTES', size)
+    body = (
+        '--b1\r\nContent-Type: text/html\r\nContent-Location: https://web-scraping.dev/product/1\r\n\r\n<h1>Café</h1>\r\n\r\n--b\r\r\n'
+        '--b1\r\nContent-Type: text/markdown\r\nContent-Location: https://web-scraping.dev/product/2\r\n\r\n# Thé\n\r\n'
+        '--b1--'
+    )
+
+    async def scenario(scrapfly):
+        return scrapfly.get_crawl_contents_batch('0198aaaa', PRODUCTS, ['html', 'markdown'])
+
+    contents, _ = run('sync', lambda seen: (200, MULTIPART, [body.encode()]), scenario)
+
+    assert contents == {
+        'https://web-scraping.dev/product/1': {'html': '<h1>Café</h1>\r\n\r\n--b\r'},
+        'https://web-scraping.dev/product/2': {'markdown': '# Thé\n'},
+    }
+
+
+def test_crawl_contents_batch_memory():
+    """Reading a batch takes less than three times the size of its answer."""
+    html = '<li>Box of Chocolate Candy</li>' * 32 + '\n'
+    body = ''
+
+    for product in range(10):
+        body += f'--b1\r\nContent-Type: text/html\r\nContent-Location: https://web-scraping.dev/product/{product}\r\n\r\n{html * 300}\r\n'
+
+    response = requests.Response()
+    response.headers.update(MULTIPART)
+    response._content = f'{body}--b1--\r\n'.encode()
+    tracemalloc.start()
+
+    try:
+        contents = ScrapflyApi._batch_contents(response, ['html'])
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert contents == {f'https://web-scraping.dev/product/{product}': {'html': html * 300} for product in range(10)}
+    assert peak < 3 * len(response.content)
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
