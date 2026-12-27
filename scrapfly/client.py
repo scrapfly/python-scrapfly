@@ -26,7 +26,7 @@ from .extraction_config import ExtractionConfig
 from .schedule import CreateScheduleRequest, UpdateScheduleRequest, ScheduleRecurrence, ScheduleEnd, ScheduleAPIError, Schedule
 from .scrape_config import ScrapeConfig
 from .screenshot_config import ScreenshotConfig
-from .transport import Call, Sleep, Steps, Streamed, authorized_options, retry_delay, signed, without_key
+from .transport import Call, Sleep, Steps, Streamed, Work, authorized_options, retry_delay, signed, without_key
 
 logger = logging.getLogger(__name__)
 
@@ -158,11 +158,14 @@ class ScrapflyClient(ScrapflyApi):
 
         return options
 
-    def _perform(self, step: Call | Sleep) -> Optional[Response]:
+    def _perform(self, step: Call | Sleep | Work) -> Any:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
 
             return None
+
+        if isinstance(step, Work):
+            return step.function(*step.args)
 
         handler = self._http_handler
         options = self._request_options(step)

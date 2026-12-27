@@ -187,8 +187,9 @@ scrapfly = ScrapflyClient(key='__API_KEY__', web_scraping_api_read_timeout=200)
   up to 5 times in all.
 - `start_crawl()` is sent once: a dropped connection or a 5xx answer is raised, and the crawl may have started all the
   same.
-- The reads of a crawl (`get_crawl_status()`, `get_crawl_urls()`, `get_crawl_contents()`, `get_crawl_artifact()`,
-  `crawl_refresh_history()`) are sent again on a read timeout too.
+- The reads of a crawl (`get_crawl_status()`, `get_crawl_urls()`, `get_crawl_contents()`,
+  `get_crawl_contents_batch()`, `get_crawl_artifact()`, `crawl_refresh_history()`, `Crawl.read_batch()`) are sent
+  again on a read timeout too.
 
 ## Integrations  
 

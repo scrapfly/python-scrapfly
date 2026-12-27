@@ -1,8 +1,8 @@
 """
 API calls written once, run by ScrapflyClient (requests) and AsyncScrapflyClient (httpx).
 
-An operation is a generator: it yields a Call or a Sleep and is sent back the
-requests.Response (None after a Sleep), so building the request and reading the
+An operation is a generator: it yields a Call, a Sleep or a Work and is sent back the
+requests.Response, None after a Sleep, or what the Work returns, so building the request and reading the
 response are shared, and only the clients' run loops do I/O.
 """
 import functools
@@ -81,7 +81,15 @@ class Sleep:
     seconds: float
 
 
-type Steps[R] = Generator[Call | Sleep, Any, R]
+class Work:
+    """A computation long enough to hold an event loop: AsyncScrapflyClient runs it in a thread."""
+
+    def __init__(self, function: Callable[..., Any], *args: Any):
+        self.function = function
+        self.args = args
+
+
+type Steps[R] = Generator[Call | Sleep | Work, Any, R]
 
 
 class StreamDecoder(Protocol[T]):

@@ -10,8 +10,6 @@ import time
 import fnmatch
 import logging
 from email import message_from_string
-from email.parser import BytesParser
-from email.policy import default
 from .crawler_config import CrawlerConfig
 from .crawler_response import (
     CrawlerArtifactResponse,
@@ -25,7 +23,6 @@ from .crawler_response import (
 )
 from .crawl_content import CrawlContent
 from ..errors import ScrapflyCrawlerError
-from ..transport import authorized_options
 
 logger = logging.getLogger(__name__)
 
@@ -920,123 +917,7 @@ class Crawl:
                 http_status_code=400
             )
 
-        if len(urls) > 100:
-            raise ValueError("Maximum 100 URLs per batch request")
-
-        if not urls:
-            return {}
-
-        # Default to html if no formats specified
-        if formats is None:
-            formats = ['html']
-
-        # Build URL with formats parameter
-        formats_str = ','.join(formats)
-        url = f"{self._client.host}/crawl/{self._client._path_segment(self._uuid)}/contents/batch"
-        params = {
-            'key': self._client.key,
-            'formats': formats_str
-        }
-
-        # Prepare request body (newline-separated URLs)
-        body = '\n'.join(urls)
-
-        # Make request
-        import requests
-        options = authorized_options(url, {'params': params, 'headers': {'Content-Type': 'text/plain'}}, netrc=True)
-        response = requests.post(
-            url,
-            params=options['params'],
-            data=body.encode('utf-8'),
-            headers=options['headers'],
-            verify=self._client.verify
-        )
-
-        if response.status_code != 200:
-            raise ScrapflyCrawlerError(
-                message=f"Batch content request failed: {response.status_code}",
-                code="BATCH_REQUEST_FAILED",
-                http_status_code=response.status_code
-            )
-
-        # Parse multipart response
-        content_type = response.headers.get('Content-Type', '')
-        if not content_type.startswith('multipart/related'):
-            raise ScrapflyCrawlerError(
-                message=f"Unexpected content type: {content_type}",
-                code="INVALID_RESPONSE",
-                http_status_code=500
-            )
-
-        # Extract boundary from Content-Type header
-        boundary = None
-        for part in content_type.split(';'):
-            part = part.strip()
-            if part.startswith('boundary='):
-                boundary = part.split('=', 1)[1]
-                break
-
-        if not boundary:
-            raise ScrapflyCrawlerError(
-                message="No boundary found in multipart response",
-                code="INVALID_RESPONSE",
-                http_status_code=500
-            )
-
-        # Parse multipart message
-        # Prepend Content-Type header to make it a valid email message for the parser
-        message_bytes = f"Content-Type: {content_type}\r\n\r\n".encode('utf-8') + response.content
-        parser = BytesParser(policy=default)
-        message = parser.parsebytes(message_bytes)
-
-        # Extract content from each part
-        result = {}
-
-        for part in message.walk():
-            # Skip the container itself
-            if part.get_content_maintype() == 'multipart':
-                continue
-
-            # Get the URL from Content-Location header
-            content_location = part.get('Content-Location')
-            if not content_location:
-                continue
-
-            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
-            explicit_format = (part.get('X-Scrapfly-Content-Format') or '').strip().lower()
-            part_content_type = part.get_content_type()
-            format_type = explicit_format or None
-
-            if not format_type:
-                # Map MIME types to format names
-                if 'markdown' in part_content_type:
-                    format_type = 'markdown'
-                elif 'plain' in part_content_type:
-                    if len(formats) == 1 and str(formats[0]).lower() == 'axtree':
-                        format_type = 'axtree'
-                    else:
-                        format_type = 'text'
-                elif 'html' in part_content_type:
-                    format_type = 'html'
-                elif 'json' in part_content_type:
-                    format_type = 'json'
-
-            if not format_type:
-                continue
-
-            # Get content
-            content = part.get_content()
-            if isinstance(content, bytes):
-                content = content.decode('utf-8', errors='replace')
-
-            # Initialize URL dict if needed
-            if content_location not in result:
-                result[content_location] = {}
-
-            # Store content
-            result[content_location][format_type] = content
-
-        return result
+        return self._client.get_crawl_contents_batch(self._uuid, urls, formats=formats)
 
     def stats(self) -> Dict[str, Any]:
         """

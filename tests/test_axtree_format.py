@@ -1,8 +1,10 @@
-from unittest.mock import MagicMock, patch
+import pytest
 
 from scrapfly import CrawlerConfig, ScrapeConfig
 from scrapfly.crawler.crawl import Crawl
 from scrapfly.scrape_config import Format, FormatOption
+
+from tests.test_clients import run
 
 
 def test_scrape_config_accepts_axtree_format_and_options():
@@ -24,41 +26,37 @@ def test_crawler_config_accepts_axtree_content_format():
     assert params["content_formats"] == ["axtree"]
 
 
-def test_crawl_read_batch_distinguishes_axtree_from_text():
-    raw_body = (
-        b"--b1\r\nContent-Type: text/plain\r\nContent-Location: https://web-scraping.dev/products\r\n"
-        b"X-Scrapfly-Content-Format: axtree\r\n\r\nh1: Products\r\n"
-        b"--b1\r\nContent-Type: text/plain\r\nContent-Location: https://web-scraping.dev/products\r\n"
-        b"X-Scrapfly-Content-Format: text\r\n\r\nProducts\r\n"
-        b"--b1--\r\n"
-    )
-    resp = MagicMock()
-    resp.status_code = 200
-    resp.headers = {"Content-Type": "multipart/related; boundary=b1"}
-    resp.content = raw_body
+PRODUCTS = "https://web-scraping.dev/products"
 
-    client = MagicMock()
-    client.host = "https://api.web-scraping.dev"
-    client.key = "test-key"
-    client.verify = True
 
-    crawl = Crawl(client, CrawlerConfig(url="https://web-scraping.dev/products"))
-    crawl._uuid = "crawl-1"
+@pytest.mark.parametrize("formats, parts, contents", [
+    pytest.param(
+        ["axtree", "text"], [("text/plain", "axtree", "h1: Products"), ("text/plain", "text", "Products")],
+        {"axtree": "h1: Products", "text": "Products"}, id="format header",
+    ),
+    pytest.param(["axtree"], [("text/plain", None, "h1: Products")], {"axtree": "h1: Products"}, id="axtree alone"),
+    pytest.param(["text"], [("text/plain", None, "Products")], {"text": "Products"}, id="text alone"),
+    pytest.param(
+        ["markdown", "json"], [("text/markdown", None, "# Products"), ("application/json", None, '{"id": 1}')],
+        {"markdown": "# Products", "json": '{"id": 1}'}, id="content types",
+    ),
+])
+def test_read_batch_formats(formats, parts, contents):
+    # a part with no URL and one of no known format are left out
+    body = "--b1\r\nContent-Type: text/html\r\n\r\n<h1>Products</h1>\r\n"
+    body += f"--b1\r\nContent-Type: application/octet-stream\r\nContent-Location: {PRODUCTS}\r\n\r\nProducts\r\n"
 
-    with patch("requests.post", return_value=resp):
-        parsed = crawl.read_batch(["https://web-scraping.dev/products"], formats=["axtree", "text"])
-    assert parsed["https://web-scraping.dev/products"]["axtree"].strip() == "h1: Products"
-    assert parsed["https://web-scraping.dev/products"]["text"].strip() == "Products"
+    for content_type, name, text in parts:
+        header = f"X-Scrapfly-Content-Format: {name}\r\n" if name else ""
+        body += f"--b1\r\nContent-Type: {content_type}\r\nContent-Location: {PRODUCTS}\r\n{header}\r\n{text}\r\n"
 
-    fallback_resp = MagicMock()
-    fallback_resp.status_code = 200
-    fallback_resp.headers = {"Content-Type": "multipart/related; boundary=b1"}
-    fallback_resp.content = (
-        b"--b1\r\nContent-Type: text/plain\r\nContent-Location: https://web-scraping.dev/products\r\n\r\n"
-        b"h1: Products\r\n--b1--\r\n"
-    )
+    async def scenario(client):
+        crawl = Crawl(client, CrawlerConfig(url=PRODUCTS))
+        crawl._uuid = "crawl-1"
 
-    with patch("requests.post", return_value=fallback_resp):
-        fallback = crawl.read_batch(["https://web-scraping.dev/products"], formats=["axtree"])
-    assert fallback["https://web-scraping.dev/products"]["axtree"].strip() == "h1: Products"
-    assert "text" not in fallback["https://web-scraping.dev/products"]
+        return crawl.read_batch([PRODUCTS], formats=formats)
+
+    reply = 200, {"content-type": "multipart/related; boundary=b1"}, [f"{body}--b1--\r\n".encode()]
+    batch, _ = run("sync", lambda seen: reply, scenario)
+
+    assert batch == {PRODUCTS: contents}

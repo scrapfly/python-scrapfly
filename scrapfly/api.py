@@ -14,6 +14,8 @@ import re
 import shutil
 import time
 import warnings
+from email import policy
+from email.parser import BytesParser
 from io import BytesIO
 from typing import TextIO, Union, List, Dict, Optional, Set, Callable, Literal, Tuple, Any
 from urllib.parse import quote
@@ -30,10 +32,10 @@ from .scrape_config import ScrapeConfig
 from .screenshot_config import ScreenshotConfig
 from .extraction_config import ExtractionConfig
 from .classify import ClassifyResult
-from .crawler import CrawlerConfig, CrawlerStartResponse, CrawlerStatusResponse, CrawlerArtifactResponse, CrawlerUrlsResponse, CrawlerSearchResponse, CrawlerPromptEvent, CrawlerRefreshState, CrawlerRefreshEntry, CrawlerExtractResponse
+from .crawler import ContentFormat, CrawlerConfig, CrawlerStartResponse, CrawlerStatusResponse, CrawlerArtifactResponse, CrawlerUrlsResponse, CrawlerSearchResponse, CrawlerPromptEvent, CrawlerRefreshState, CrawlerRefreshEntry, CrawlerExtractResponse
 from .browser_config import BrowserConfig, LinkedService
 from .schedule import ScheduleClientMixin
-from .transport import Call, Sleep, Steps, Streamed, operation, ready, retry_delay, streaming
+from .transport import Call, Sleep, Steps, Streamed, Work, operation, ready, retry_delay, streaming
 from . import __version__, ScrapeApiResponse, ScreenshotApiResponse, ExtractionApiResponse, HttpError, UpstreamHttpError
 
 logger = logging.getLogger(__name__)
@@ -161,6 +163,8 @@ class ScrapflyApi(ScheduleClientMixin):
     DEFAULT_SCREENSHOT_API_READ_TIMEOUT = 130  # 120 real
     DEFAULT_EXTRACTION_API_READ_TIMEOUT = 165 # 155 real
     DEFAULT_CRAWLER_API_READ_TIMEOUT = 30
+    # Every page of a batch is read before the first byte of the answer.
+    DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT = 160
     # A search fans out over every requested crawl before answering.
     DEFAULT_CRAWLER_SEARCH_API_READ_TIMEOUT = 60
     # Retrieval plus generation. The whole exchange is budgeted under the
@@ -1564,7 +1568,7 @@ class ScrapflyApi(ScheduleClientMixin):
     def get_crawl_contents(
         self,
         uuid: str,
-        format: Literal['html', 'clean_html', 'markdown', 'axtree', 'json', 'text', 'extracted_data', 'page_metadata'] = 'html'
+        format: ContentFormat = 'html'
     ) -> Steps[Dict[str, Any]]:
         """
         Get crawl contents in a specific format
@@ -1608,6 +1612,148 @@ class ScrapflyApi(ScheduleClientMixin):
             self._handle_crawler_error_response(response)
 
         return self.body_handler.payload(response)
+
+    @operation
+    def get_crawl_contents_batch(
+        self,
+        uuid: str,
+        urls: List[str],
+        formats: Optional[List[ContentFormat]] = None
+    ) -> Steps[Dict[str, Dict[str, str]]]:
+        """
+        Get the contents of several crawled URLs in one call
+
+        :param uuid: Crawler job UUID
+        :param urls: URLs to retrieve, 100 at most
+        :param formats: Content formats to retrieve, ['html'] by default
+        :return: Dictionary with format {url: {format: content, ...}, ...}
+
+        Example:
+            ```python
+            urls = ['https://web-scraping.dev/product/1', 'https://web-scraping.dev/product/2']
+            contents = client.get_crawl_contents_batch(uuid, urls, formats=['markdown', 'text'])
+
+            for url, formats in contents.items():
+                print(f"{url}: {len(formats['markdown'])} chars")
+            ```
+        """
+        if len(urls) > 100:
+            raise ValueError("Maximum 100 URLs per batch request")
+
+        if not urls:
+            return {}
+
+        if formats is None:
+            formats = ['html']
+
+        timeout = (self.connect_timeout, self.DEFAULT_CRAWLER_CONTENTS_BATCH_API_READ_TIMEOUT)
+
+        params = {
+            'key': self.key,
+            'formats': ','.join(formats)
+        }
+
+        response = yield Call(tries=5,
+            method='POST',
+            url=f'{self.host}/crawl/{self._path_segment(uuid)}/contents/batch',
+            params=params,
+            data='\n'.join(urls).encode('utf-8'),
+            timeout=timeout,
+            headers={'User-Agent': self.ua, 'Content-Type': 'text/plain'},
+            verify=self.verify
+        )
+
+        if response.status_code != 200:
+            message, code = self._crawler_error(response)
+
+            raise ScrapflyCrawlerError(
+                message=f"Batch content request failed: {response.status_code}: {message} ({code})",
+                code="BATCH_REQUEST_FAILED",
+                http_status_code=response.status_code
+            )
+
+        return (yield Work(self._batch_contents, response, formats))
+
+    @staticmethod
+    def _batch_contents(response: Response, formats: List[str]) -> Dict[str, Dict[str, str]]:
+        """The contents of a multipart answer by URL and format, `formats` being the ones asked for."""
+        content_type = response.headers.get('Content-Type', '')
+        if not content_type.startswith('multipart/related'):
+            raise ScrapflyCrawlerError(
+                message=f"Unexpected content type: {content_type}",
+                code="INVALID_RESPONSE",
+                http_status_code=500
+            )
+
+        # Extract boundary from Content-Type header
+        boundary = None
+        for part in content_type.split(';'):
+            part = part.strip()
+            if part.startswith('boundary='):
+                boundary = part.split('=', 1)[1]
+                break
+
+        if not boundary:
+            raise ScrapflyCrawlerError(
+                message="No boundary found in multipart response",
+                code="INVALID_RESPONSE",
+                http_status_code=500
+            )
+
+        # Parse multipart message
+        # Prepend Content-Type header to make it a valid email message for the parser
+        message_bytes = f"Content-Type: {content_type}\r\n\r\n".encode('utf-8') + response.content
+        parser = BytesParser(policy=policy.default)
+        message = parser.parsebytes(message_bytes)
+
+        # Extract content from each part
+        result = {}
+
+        for part in message.walk():
+            # Skip the container itself
+            if part.get_content_maintype() == 'multipart':
+                continue
+
+            # Get the URL from Content-Location header
+            content_location = part.get('Content-Location')
+            if not content_location:
+                continue
+
+            # Prefer explicit format header to disambiguate shared MIME types (e.g. text/plain for axtree and text)
+            explicit_format = (part.get('X-Scrapfly-Content-Format') or '').strip().lower()
+            part_content_type = part.get_content_type()
+            format_type = explicit_format or None
+
+            if not format_type:
+                # Map MIME types to format names
+                if 'markdown' in part_content_type:
+                    format_type = 'markdown'
+                elif 'plain' in part_content_type:
+                    if len(formats) == 1 and str(formats[0]).lower() == 'axtree':
+                        format_type = 'axtree'
+                    else:
+                        format_type = 'text'
+                elif 'html' in part_content_type:
+                    format_type = 'html'
+                elif 'json' in part_content_type:
+                    format_type = 'json'
+
+            if not format_type:
+                continue
+
+            # Get content
+            content = part.get_content()
+            if isinstance(content, bytes):
+                content = content.decode('utf-8', errors='replace')
+
+            # Initialize URL dict if needed
+            if content_location not in result:
+                result[content_location] = {}
+
+            # Store content
+            result[content_location][format_type] = content
+
+        return result
 
     @operation
     def get_crawl_urls(
@@ -2076,6 +2222,16 @@ class ScrapflyApi(ScheduleClientMixin):
 
         return CrawlerRefreshState(self.body_handler.payload(response)).history
 
+    @staticmethod
+    def _crawler_error(response: Response) -> Tuple[str, str]:
+        """The message and the code of an error answer of the Crawler API."""
+        try:
+            error_data = ResponseBodyHandler.payload(response)
+            # The message is under message or error.
+            return error_data.get('message') or error_data.get('error') or 'Unknown error', error_data.get('code', 'ERR::CRAWLER::UNKNOWN')
+        except Exception:
+            return response.text, 'ERR::CRAWLER::UNKNOWN'
+
     def _handle_crawler_error_response(self, response: Response, error_class: Optional[type] = None):
         """
         Handle error responses from Crawler API.
@@ -2084,14 +2240,7 @@ class ScrapflyApi(ScheduleClientMixin):
             HttpError. Endpoint-specific codes (ERR::CRAWLER::SEARCH_*) are
             worth catching on their own, and HttpError cannot be narrowed.
         """
-        try:
-            error_data = self.body_handler.payload(response)
-            # The message is under message or error.
-            error_msg = error_data.get('message') or error_data.get('error') or 'Unknown error'
-            error_code = error_data.get('code', 'ERR::CRAWLER::UNKNOWN')
-        except Exception:
-            error_msg = response.text
-            error_code = 'ERR::CRAWLER::UNKNOWN'
+        error_msg, error_code = self._crawler_error(response)
 
         message = f"Crawler API error ({response.status_code}): {error_msg}"
 

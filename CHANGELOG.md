@@ -6,6 +6,7 @@
 
 - `ExtractionApiResponse.job_uuid`: the job of an extraction with a webhook, whose data goes to the webhook. It is `None`
   for any other extraction.
+- `get_crawl_contents_batch(uuid, urls, formats)`: the contents of up to 100 URLs of a crawl in one call, on both clients.
 
 ### Changed
 
@@ -27,6 +28,9 @@
   msgpack installed (the `speedups` extra), they raised a JSON decode error although the API had answered, `start_crawl`
   after the crawl had started and `crawl_search` after the search had run. The errors of every crawl call keep the API's
   message and code there.
+- `Crawl.read_batch` sends its request as the other reads of a crawl do: through the client's `http_session`, with its
+  `User-Agent`, `connect_timeout` and a read timeout of 160 seconds, and again on a network error, up to 5 times in all.
+  The message of a refused request ends with the API's own message and code.
 
 ## 2.2.2 (2026-12-24)
 

@@ -1,7 +1,7 @@
 """AsyncScrapflyClient: the Scrapfly API over httpx."""
 import asyncio
 from functools import wraps
-from typing import AsyncIterator, List, Optional, Union
+from typing import Any, AsyncIterator, List, Optional, Union
 
 import httpx
 import requests
@@ -11,7 +11,7 @@ from requests.utils import get_encoding_from_headers
 from .api import ScrapflyApi
 from .api_response import ScrapeApiResponse
 from .scrape_config import ScrapeConfig
-from .transport import Call, Sleep, Steps, Streamed, authorized_options, retry_delay, signed, without_key
+from .transport import Call, Sleep, Steps, Streamed, Work, authorized_options, retry_delay, signed, without_key
 
 
 class AsyncScrapflyClient(ScrapflyApi):
@@ -87,11 +87,14 @@ class AsyncScrapflyClient(ScrapflyApi):
             except BaseException as error:
                 value, send = error, steps.throw
 
-    async def _perform(self, step: Call | Sleep) -> Optional[requests.Response]:
+    async def _perform(self, step: Call | Sleep | Work) -> Any:
         if isinstance(step, Sleep):
             await asyncio.sleep(step.seconds)
 
             return None
+
+        if isinstance(step, Work):
+            return await asyncio.to_thread(step.function, *step.args)
 
         for attempt in range(step.tries):
             try:

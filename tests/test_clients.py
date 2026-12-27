@@ -3,7 +3,9 @@ import asyncio
 import gzip
 import inspect
 import json
+import re
 import sys
+import threading
 import traceback
 from io import BytesIO
 from dataclasses import dataclass
@@ -17,8 +19,9 @@ import urllib3
 
 from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient, UpdateScheduleRequest
 from scrapfly import api_response, async_client, client
+from scrapfly.api import ScrapflyApi
 from scrapfly.api_response import ApiResponse
-from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, HttpError, ScrapflyError, ScreenshotAPIError
+from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, HttpError, ScrapflyCrawlerError, ScrapflyError, ScreenshotAPIError
 
 pytestmark = pytest.mark.unit
 
@@ -436,11 +439,18 @@ READS = [
     pytest.param(lambda scrapfly: scrapfly.get_crawl_status('0198aaaa'), id='crawl-status'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_urls('0198aaaa'), id='crawl-urls'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_contents('0198aaaa'), id='crawl-contents'),
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_contents_batch('0198aaaa', ['https://web-scraping.dev/product/1']), id='crawl-contents-batch'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_artifact('0198aaaa'), id='crawl-artifact'),
     pytest.param(lambda scrapfly: scrapfly.crawl_refresh_history('0198aaaa'), id='crawl-refresh-history'),
 ]
 
 CRAWL_STATE = {'urls_visited': 1, 'urls_extracted': 1, 'urls_to_crawl': 0, 'urls_failed': 0, 'urls_skipped': 0, 'api_credit_used': 1, 'duration': 2}
+
+MULTIPART = {'content-type': 'multipart/related; boundary=b1'}
+BATCH = (
+    b'--b1\r\nContent-Type: text/html\r\nContent-Location: https://web-scraping.dev/product/1\r\n\r\n<h1>Product</h1>\r\n'
+    b'--b1--\r\n'
+)
 
 # What the fake API answers on each path once it answers.
 ANSWERS = {
@@ -452,6 +462,7 @@ ANSWERS = {
     '/crawl/0198aaaa/status': json_reply({'crawler_uuid': '0198aaaa', 'status': 'DONE', 'is_success': True, 'is_finished': True, 'state': CRAWL_STATE}),
     '/crawl/0198aaaa/urls': (200, {'content-type': 'text/plain'}, [b'https://web-scraping.dev/product/1\n']),
     '/crawl/0198aaaa/contents': json_reply({'contents': {'https://web-scraping.dev/product/1': '<h1>Product</h1>'}, 'links': {}}),
+    '/crawl/0198aaaa/contents/batch': (200, MULTIPART, [BATCH]),
     '/crawl/0198aaaa/artifact': (200, {'content-type': 'application/gzip'}, [b'warc']),
     '/crawl/0198aaaa/refresh': json_reply({'refresh': {'enabled': True, 'last_run_at': '2026-12-24 10:00:00', 'status': 'SCHEDULED'}}),
     '/crawl/0198aaaa/refresh/history': json_reply({'enabled': True, 'interval_seconds': 86400, 'status': 'SCHEDULED', 'history': []}),
@@ -864,19 +875,28 @@ def test_crawl_answer_format(kind, answer, call, read, value, monkeypatch):
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
-def test_crawl_error_format(kind):
+@pytest.mark.parametrize('call, error, code, message', [
+    pytest.param(
+        lambda scrapfly: scrapfly.cancel_crawl('0198aaaa'), HttpError, 'ERR::CRAWLER::NOT_FOUND', 'Crawler API error (404): not found', id='cancel',
+    ),
+    pytest.param(
+        lambda scrapfly: scrapfly.get_crawl_contents_batch('0198aaaa', PRODUCTS), ScrapflyCrawlerError, 'BATCH_REQUEST_FAILED',
+        'Batch content request failed: 404: not found (ERR::CRAWLER::NOT_FOUND)', id='contents batch',
+    ),
+])
+def test_crawl_error_format(kind, call, error, code, message):
     """An error in msgpack keeps the API's message and code."""
     refusal = json_reply({'message': 'not found', 'code': 'ERR::CRAWLER::NOT_FOUND'}, status=404)
 
     async def scenario(scrapfly):
         await resolve(scrapfly.open())
 
-        return await resolve(scrapfly.cancel_crawl('0198aaaa'))
+        return await resolve(call(scrapfly))
 
-    with pytest.raises(HttpError, match='not found') as raised:
+    with pytest.raises(error, match=re.escape(message)) as raised:
         run(kind, lambda seen: packed(refusal, seen, always=True), scenario)
 
-    assert raised.value.code == 'ERR::CRAWLER::NOT_FOUND'
+    assert raised.value.code == code
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
@@ -996,6 +1016,10 @@ CRAWL_UUID_PATHS = [
     pytest.param(lambda scrapfly: scrapfly.cancel_crawl(ODD_ID), 'POST', '/crawl/' + ODD_ID_ESCAPED + '/cancel', id='crawl cancel'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_artifact(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/artifact', id='crawl artifact'),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_contents(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/contents', id='crawl contents'),
+    pytest.param(
+        lambda scrapfly: scrapfly.get_crawl_contents_batch(ODD_ID, ['https://web-scraping.dev/']),
+        'POST', '/crawl/' + ODD_ID_ESCAPED + '/contents/batch', id='crawl contents batch',
+    ),
     pytest.param(lambda scrapfly: scrapfly.get_crawl_urls(ODD_ID), 'GET', '/crawl/' + ODD_ID_ESCAPED + '/urls', id='crawl urls'),
     pytest.param(lambda scrapfly: scrapfly.crawl_refresh_now(ODD_ID), 'POST', '/crawl/' + ODD_ID_ESCAPED + '/refresh', id='crawl refresh now'),
     pytest.param(lambda scrapfly: scrapfly.crawl_refresh_settings(ODD_ID, enabled=True), 'PATCH', '/crawl/' + ODD_ID_ESCAPED + '/refresh', id='crawl refresh settings'),
@@ -1034,25 +1058,101 @@ def test_a_call_sends_each_id_as_one_escaped_path_segment(kind, call, method, pa
     assert {(s.method, s.path) for s in seen} == {(method, path)}
 
 
-def test_a_crawl_batch_read_sends_its_uuid_as_one_escaped_path_segment(monkeypatch):
-    posted = []
+PRODUCTS = ['https://web-scraping.dev/product/1', 'https://web-scraping.dev/product/2?name=é']
 
-    def post(url, params, headers, **options):
-        posted.append((urlsplit(url).path, params, headers['authorization']))
 
-        raise requests.ConnectionError('dropped')
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('formats, query', [
+    pytest.param(None, 'html', id='default'),
+    pytest.param(['markdown', 'text'], 'markdown,text', id='two formats'),
+])
+def test_crawl_contents_batch(kind, formats, query):
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.get_crawl_contents_batch('0198aaaa', PRODUCTS, formats))
+
+    contents, [seen] = run(kind, lambda seen: ANSWERS[seen.path], scenario)
+
+    assert contents == {'https://web-scraping.dev/product/1': {'html': '<h1>Product</h1>'}}
+    assert (seen.method, seen.query, seen.body) == ('POST', {'formats': [query]}, '\n'.join(PRODUCTS).encode())
+    assert seen.headers['content-type'] == 'text/plain'
+    assert seen.headers['user-agent'].startswith('ScrapflySDK/')
+    assert seen.headers['authorization'] == f'Bearer {KEY}'
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('reply, code, status, message', [
+    pytest.param(
+        json_reply({'message': 'not found', 'code': 'ERR::CRAWLER::NOT_FOUND'}, status=404),
+        'BATCH_REQUEST_FAILED', 404, 'Batch content request failed: 404: not found (ERR::CRAWLER::NOT_FOUND)', id='status',
+    ),
+    pytest.param(
+        (502, {'content-type': 'text/html'}, [b'bad gateway']),
+        'BATCH_REQUEST_FAILED', 502, 'Batch content request failed: 502: bad gateway (ERR::CRAWLER::UNKNOWN)', id='status without JSON',
+    ),
+    pytest.param(json_reply({}), 'INVALID_RESPONSE', 500, 'Unexpected content type: application/json', id='content type'),
+    pytest.param((200, {'content-type': 'multipart/related'}, [BATCH]), 'INVALID_RESPONSE', 500, 'No boundary found in multipart response', id='no boundary'),
+])
+def test_crawl_contents_batch_errors(kind, reply, code, status, message):
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.get_crawl_contents_batch('0198aaaa', PRODUCTS))
+
+    with pytest.raises(ScrapflyCrawlerError, match=re.escape(message)) as raised:
+        run(kind, lambda seen: reply, scenario)
+
+    assert (raised.value.code, raised.value.http_status_code) == (code, status)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+def test_crawl_contents_batch_limits(kind):
+    """No URL and more than 100 URLs send no request."""
+    async def scenario(scrapfly):
+        with pytest.raises(ValueError, match='Maximum 100 URLs'):
+            await resolve(scrapfly.get_crawl_contents_batch('0198aaaa', PRODUCTS[:1] * 101))
+
+        return await resolve(scrapfly.get_crawl_contents_batch('0198aaaa', []))
+
+    contents, seen = run(kind, lambda seen: ANSWERS[seen.path], scenario)
+
+    assert (contents, seen) == ({}, [])
+
+
+@pytest.mark.parametrize('kind, in_loop', [('sync', True), ('async', False)])
+def test_crawl_contents_batch_thread(kind, in_loop, monkeypatch):
+    """The async client reads the answer of a batch in a thread of its own."""
+    threads = []
+    monkeypatch.setattr(ScrapflyApi, '_batch_contents', staticmethod(lambda response, formats: threads.append(threading.get_ident())))
 
     async def scenario(scrapfly):
-        crawl = Crawl(scrapfly, CrawlerConfig(url='https://web-scraping.dev/')).crawl()
+        await resolve(scrapfly.get_crawl_contents_batch('0198aaaa', PRODUCTS))
 
-        with pytest.raises(requests.ConnectionError):
-            crawl.read_batch(['https://web-scraping.dev/product/1'])
+        return threading.get_ident()
 
-    monkeypatch.setattr(requests, 'post', post)
+    loop, _ = run(kind, lambda seen: ANSWERS[seen.path], scenario)
 
-    run('sync', lambda seen: json_reply({'crawler_uuid': ODD_ID, 'status': 'PENDING'}, status=201), scenario)
+    assert [thread == loop for thread in threads] == [in_loop]
 
-    assert posted == [('/crawl/' + ODD_ID_ESCAPED + '/contents/batch', {'formats': 'html'}, f'Bearer {KEY}')]
+
+def test_read_batch_session(monkeypatch):
+    """Crawl.read_batch goes through the client's session, within its timeouts, and its errors print no key."""
+    sent = []
+
+    class Session:
+        def request(self, method, url, params, timeout, **options):
+            sent.append((method, url, params['key'], timeout))
+
+            raise requests.ConnectionError(f'dropped: {url}?key={params["key"]}')
+
+    monkeypatch.setattr(client, 'retry_delay', lambda attempt: 0)
+    scrapfly = ScrapflyClient(key=KEY, host=HOST, connect_timeout=7)
+    scrapfly.http_session = Session()
+    crawl = Crawl(scrapfly, CrawlerConfig(url='https://web-scraping.dev/'))
+    crawl._uuid = '0198aaaa'
+
+    with pytest.raises(requests.ConnectionError) as raised:
+        crawl.read_batch(PRODUCTS)
+
+    assert sent == [('POST', f'{HOST}/crawl/0198aaaa/contents/batch', KEY, (7, 160))] * 5
+    assert KEY not in ''.join(traceback.format_exception(raised.value))
 
 
 # One call of each kind of id that goes into a path, and every schedule call, the id given.
