@@ -306,11 +306,11 @@ class ScheduleClientMixin:
 
         if not response.content:
             return None
-        return response.json()
+        return self.body_handler.payload(response)
 
     def _raise_schedule_error(self, response) -> None:
         try:
-            envelope = response.json()
+            envelope = self.body_handler.payload(response)
         except Exception:
             envelope = {}
         code = envelope.get("error", "ERR::SCHEDULER::BACKEND_ERROR")

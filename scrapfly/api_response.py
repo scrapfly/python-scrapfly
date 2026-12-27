@@ -20,7 +20,7 @@ from io import BytesIO
 from json import JSONDecoder, loads
 
 from requests import Request, Response, HTTPError
-from typing import List, Dict, Literal, Optional, Iterable, Iterator, Union, TextIO, Tuple, Callable
+from typing import List, Dict, Literal, Optional, Iterable, Iterator, Union, TextIO, Tuple, Callable, Any
 
 import urllib3
 from requests.structures import CaseInsensitiveDict
@@ -398,6 +398,16 @@ class ResponseBodyHandler:
             content = msgpack.loads(content, object_hook=_date_parser, strict_map_key=False)
 
         return content
+
+    @staticmethod
+    def payload(response: Response) -> Any:
+        """The data of a JSON or msgpack answer, its dates left as text."""
+        if 'application/msgpack' in response.headers.get('content-type', ''):
+            import msgpack
+
+            return msgpack.loads(response.content, strict_map_key=False)
+
+        return response.json()
 
     def __call__(self, content: bytes, content_type: str) -> Union[str, Dict]:
         content_loader = None

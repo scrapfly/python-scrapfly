@@ -1045,11 +1045,8 @@ class ScrapflyApi(ScheduleClientMixin):
             # Batch-level error (plan gate, validation, insufficient
             # concurrency, etc.): a single body, msgpack when it was accepted, not multipart.
             try:
-                if self.body_handler.support(response.headers):
-                    body = self.body_handler(response.content, response.headers['content-type'])
-                else:
-                    body = response.json()
-            except (EncoderError, Exception):
+                body = self.body_handler.payload(response)
+            except Exception:
                 body = {"message": response.text, "code": "ERR::API::INTERNAL_ERROR"}
             err_code = body.get("code", "ERR::API::INTERNAL_ERROR")
             err_msg = body.get("message", "") or body.get("reason", "")
@@ -1432,15 +1429,9 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         if response.status_code not in (200, 201):
-            # Log error details for debugging
-            try:
-                error_detail = response.json()
-            except ValueError:
-                error_detail = response.text
-            logger.debug(f"Crawler API error ({response.status_code}): {error_detail}")
             self._handle_crawler_error_response(response)
 
-        result = response.json()
+        result = self.body_handler.payload(response)
         return CrawlerStartResponse(result)
 
     @operation
@@ -1476,7 +1467,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code != 200:
             self._handle_crawler_error_response(response)
 
-        result = response.json()
+        result = self.body_handler.payload(response)
         return CrawlerStatusResponse(result)
 
     @operation
@@ -1616,7 +1607,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code != 200:
             self._handle_crawler_error_response(response)
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def get_crawl_urls(
@@ -1776,7 +1767,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerSearchError)
 
-        return CrawlerSearchResponse(response.json())
+        return CrawlerSearchResponse(self.body_handler.payload(response))
 
     @operation
     def crawl_prompt(
@@ -1855,7 +1846,7 @@ class ScrapflyApi(ScheduleClientMixin):
             self._handle_crawler_error_response(response, error_class=CrawlerPromptError)
 
         if not stream:
-            return response.json()
+            return self.body_handler.payload(response)
 
         return Streamed(response=response, decoder=PromptEventDecoder(response.status_code), chunk_size=512)
 
@@ -1928,7 +1919,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerExtractError)
 
-        return CrawlerExtractResponse(response.json())
+        return CrawlerExtractResponse(self.body_handler.payload(response))
 
     @operation
     def crawl_refresh_now(self, uuid: str) -> Steps[CrawlerRefreshState]:
@@ -1976,7 +1967,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code not in (200, 202):
             self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-        return CrawlerRefreshState(response.json())
+        return CrawlerRefreshState(self.body_handler.payload(response))
 
     @operation
     def crawl_refresh_settings(
@@ -2041,7 +2032,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-        return CrawlerRefreshState(response.json())
+        return CrawlerRefreshState(self.body_handler.payload(response))
 
     @operation
     def crawl_refresh_history(self, uuid: str, limit: Optional[int] = None) -> Steps[List[CrawlerRefreshEntry]]:
@@ -2083,7 +2074,7 @@ class ScrapflyApi(ScheduleClientMixin):
         if response.status_code != 200:
             self._handle_crawler_error_response(response, error_class=CrawlerRefreshError)
 
-        return CrawlerRefreshState(response.json()).history
+        return CrawlerRefreshState(self.body_handler.payload(response)).history
 
     def _handle_crawler_error_response(self, response: Response, error_class: Optional[type] = None):
         """
@@ -2094,8 +2085,8 @@ class ScrapflyApi(ScheduleClientMixin):
             worth catching on their own, and HttpError cannot be narrowed.
         """
         try:
-            error_data = response.json()
-            # The engine relays its own failures as {error: message, code}.
+            error_data = self.body_handler.payload(response)
+            # The message is under message or error.
             error_msg = error_data.get('message') or error_data.get('error') or 'Unknown error'
             error_code = error_data.get('code', 'ERR::CRAWLER::UNKNOWN')
         except Exception:
@@ -2243,7 +2234,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @staticmethod
     def _path_segment(value: str) -> str:
@@ -2292,7 +2283,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_run_info(self, run_id: str) -> Steps[Dict]:
@@ -2316,7 +2307,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_run_stop(self, run_id: str) -> Steps[Dict]:
@@ -2338,7 +2329,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_session(self, session_id: str) -> Steps[Dict]:
@@ -2363,7 +2354,7 @@ class ScrapflyApi(ScheduleClientMixin):
 
         response.raise_for_status()
 
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_wait_for_playback(
@@ -2444,7 +2435,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_get(self, extension_id: str) -> Steps[Dict]:
@@ -2465,7 +2456,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_upload(self, file_path: str) -> Steps[Dict]:
@@ -2488,7 +2479,7 @@ class ScrapflyApi(ScheduleClientMixin):
             )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_upload_from_url(self, extension_url: str) -> Steps[Dict]:
@@ -2512,7 +2503,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_extension_delete(self, extension_id: str) -> Steps[Dict]:
@@ -2533,7 +2524,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_sessions(self) -> Steps[Dict]:
@@ -2553,7 +2544,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     # --- Cloud Browser Credential Vault ---
     #
@@ -2596,7 +2587,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_list(self) -> Steps[Dict]:
@@ -2616,7 +2607,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_get(self, vault_id: str) -> Steps[Dict]:
@@ -2637,7 +2628,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_update(
@@ -2675,7 +2666,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_delete(self, vault_id: str) -> Steps[Dict]:
@@ -2696,7 +2687,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_rotate(self, vault_id: str, current_vault_key: str) -> Steps[Dict]:
@@ -2724,7 +2715,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_list(self, vault_id: str) -> Steps[Dict]:
@@ -2745,7 +2736,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_create(
@@ -2796,7 +2787,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_update(
@@ -2869,7 +2860,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_item_delete(self, vault_id: str, item_id: str) -> Steps[Dict]:
@@ -2891,7 +2882,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     # --- Cloud Browser Vault linked service (1Password) ---
     #
@@ -2964,7 +2955,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_update(
@@ -3030,7 +3021,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_unlink(self, vault_id: str, keep_items: bool = True) -> Steps[Dict]:
@@ -3060,7 +3051,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_sync(self, vault_id: str, vault_key: str) -> Steps[Dict]:
@@ -3093,7 +3084,7 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)
 
     @operation
     def cloud_browser_vault_service_test(
@@ -3152,4 +3143,4 @@ class ScrapflyApi(ScheduleClientMixin):
         )
 
         response.raise_for_status()
-        return response.json()
+        return self.body_handler.payload(response)

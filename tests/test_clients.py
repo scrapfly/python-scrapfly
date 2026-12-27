@@ -3,6 +3,7 @@ import asyncio
 import gzip
 import inspect
 import json
+import sys
 import traceback
 from io import BytesIO
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ import urllib3
 from scrapfly import AsyncScrapflyClient, Crawl, CrawlerConfig, ExtractionConfig, ScrapeApiResponse, ScrapeConfig, ScreenshotConfig, ScrapflyClient, UpdateScheduleRequest
 from scrapfly import api_response, async_client, client
 from scrapfly.api_response import ApiResponse
-from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, ScrapflyError, ScreenshotAPIError
+from scrapfly.errors import ApiHttpClientError, ApiHttpServerError, CrawlerPromptError, ExtractionAPIError, HttpError, ScrapflyError, ScreenshotAPIError
 
 pytestmark = pytest.mark.unit
 
@@ -96,7 +97,9 @@ def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None)
 
         def handler(method, url, params=None, headers=None, data=None, json=None, files=None, **options):
             # The session's merge is what requests.request applies before sending.
-            prepared = requests.Session().prepare_request(requests.Request(method=method, url=url, params=params, headers=headers, data=data, json=json, files=files))
+            session = scrapfly.http_session or requests.Session()
+            request = requests.Request(method=method, url=url, params=params, headers=headers, data=data, json=json, files=files)
+            prepared = session.prepare_request(request)
             seen.append(_seen(prepared.method, prepared.url, prepared.body, prepared.headers))
             reply = server(seen[-1])
 
@@ -450,6 +453,7 @@ ANSWERS = {
     '/crawl/0198aaaa/urls': (200, {'content-type': 'text/plain'}, [b'https://web-scraping.dev/product/1\n']),
     '/crawl/0198aaaa/contents': json_reply({'contents': {'https://web-scraping.dev/product/1': '<h1>Product</h1>'}, 'links': {}}),
     '/crawl/0198aaaa/artifact': (200, {'content-type': 'application/gzip'}, [b'warc']),
+    '/crawl/0198aaaa/refresh': json_reply({'refresh': {'enabled': True, 'last_run_at': '2026-12-24 10:00:00', 'status': 'SCHEDULED'}}),
     '/crawl/0198aaaa/refresh/history': json_reply({'enabled': True, 'interval_seconds': 86400, 'status': 'SCHEDULED', 'history': []}),
 }
 
@@ -790,17 +794,89 @@ def test_batch_sends_each_configs_method_and_body(kind):
     assert 'body' not in get
 
 
-@pytest.mark.parametrize('kind', CLIENTS)
-def test_batch_error_reads_a_msgpack_body(kind):
-    """The batch asks for msgpack when it is installed, and the API answers its errors in it too."""
-    msgpack = pytest.importorskip('msgpack')
-    error = {'code': 'ERR::SCRAPE::BATCH_CONFIG', 'message': 'configs[1] has no url', 'http_code': 422, 'retryable': False}
+def packed(reply: Reply, seen: Seen, always: bool) -> Reply:
+    """The JSON reply in msgpack, for a request that accepts it or `always`."""
+    status, headers, chunks = reply
 
+    if not always and 'application/msgpack' not in seen.headers.get('accept', ''):
+        return reply
+
+    msgpack = pytest.importorskip('msgpack')
+
+    return status, {'content-type': 'application/msgpack; charset=utf-8'}, [msgpack.packb(json.loads(b''.join(chunks)))]
+
+
+BATCH_REFUSAL = json_reply({'code': 'ERR::SCRAPE::BATCH_CONFIG', 'message': 'configs[1] has no url', 'retryable': True}, status=422)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('server, code, message, retryable', [
+    pytest.param(lambda seen: BATCH_REFUSAL, 'ERR::SCRAPE::BATCH_CONFIG', 'configs[1] has no url', True, id='json'),
+    pytest.param(lambda seen: packed(BATCH_REFUSAL, seen, always=True), 'ERR::SCRAPE::BATCH_CONFIG', 'configs[1] has no url', True, id='msgpack'),
+    pytest.param(lambda seen: (502, {'content-type': 'text/html'}, [b'bad gateway']), 'ERR::API::INTERNAL_ERROR', 'bad gateway', False, id='text'),
+])
+def test_batch_error_format(kind, server, code, message, retryable):
+    """The refusal of a whole batch keeps its code and message in each format, and its text in any other."""
     async def scenario(scrapfly):
         return await collect(scrapfly.scrape_batch([ScrapeConfig(url='https://web-scraping.dev/', correlation_id='one')]))
 
-    with pytest.raises(ScrapflyError, match='configs\\[1\\] has no url'):
-        run(kind, lambda seen: (422, {'content-type': 'application/msgpack'}, [msgpack.packb(error)]), scenario)
+    with pytest.raises(HttpError) as raised:
+        run(kind, server, scenario)
+
+    assert (raised.value.code, raised.value.message, raised.value.is_retryable) == (code, message, retryable)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('answer', ['negotiated', 'negotiated without msgpack', 'json', 'msgpack'])
+@pytest.mark.parametrize('call, read, value', [
+    pytest.param(lambda scrapfly: scrapfly.start_crawl(CrawlerConfig(url='https://web-scraping.dev/')), lambda started: started.uuid, '0198aaaa', id='start'),
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_status('0198aaaa'), lambda status: status.status, 'DONE', id='status'),
+    pytest.param(
+        lambda scrapfly: scrapfly.get_crawl_contents('0198aaaa'), lambda contents: contents['contents'],
+        {'https://web-scraping.dev/product/1': '<h1>Product</h1>'}, id='contents',
+    ),
+    pytest.param(lambda scrapfly: scrapfly.crawl_search(crawl_ids=['0198aaaa'], query='product'), lambda found: found.mode, 'hybrid', id='search'),
+    pytest.param(lambda scrapfly: scrapfly.crawl_refresh_now('0198aaaa'), lambda refresh: refresh.last_run_at, '2026-12-24 10:00:00', id='refresh now'),
+    pytest.param(
+        lambda scrapfly: scrapfly.crawl_refresh_settings('0198aaaa', enabled=True), lambda refresh: refresh.last_run_at, '2026-12-24 10:00:00',
+        id='refresh settings',
+    ),
+    pytest.param(lambda scrapfly: scrapfly.crawl_refresh_history('0198aaaa'), lambda history: history, [], id='refresh history'),
+])
+def test_crawl_answer_format(kind, answer, call, read, value, monkeypatch):
+    """An opened client reads a crawl's answer in the format it comes in."""
+    if answer == 'negotiated without msgpack':
+        monkeypatch.setitem(sys.modules, 'msgpack', None)
+
+    def server(seen: Seen):
+        reply = ANSWERS[seen.path]
+
+        return reply if answer == 'json' else packed(reply, seen, always=answer == 'msgpack')
+
+    async def scenario(scrapfly):
+        await resolve(scrapfly.open())
+
+        return read(await resolve(call(scrapfly)))
+
+    result, _ = run(kind, server, scenario)
+
+    assert result == value
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+def test_crawl_error_format(kind):
+    """An error in msgpack keeps the API's message and code."""
+    refusal = json_reply({'message': 'not found', 'code': 'ERR::CRAWLER::NOT_FOUND'}, status=404)
+
+    async def scenario(scrapfly):
+        await resolve(scrapfly.open())
+
+        return await resolve(scrapfly.cancel_crawl('0198aaaa'))
+
+    with pytest.raises(HttpError, match='not found') as raised:
+        run(kind, lambda seen: packed(refusal, seen, always=True), scenario)
+
+    assert raised.value.code == 'ERR::CRAWLER::NOT_FOUND'
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
@@ -845,12 +921,13 @@ CLOUD_BROWSER_CALLS = [
 
 
 @pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('msgpack', [False, True], ids=['json', 'msgpack'])
 @pytest.mark.parametrize('call, ident, method, path, answer', CLOUD_BROWSER_CALLS)
-def test_a_cloud_browser_call_sends_its_method_to_the_path_of_its_id(kind, call, ident, method, path, answer):
+def test_a_cloud_browser_call_sends_its_method_to_the_path_of_its_id(kind, call, ident, method, path, answer, msgpack):
     async def scenario(scrapfly):
         return await resolve(getattr(scrapfly, call)(ident))
 
-    got, seen = run(kind, lambda seen: json_reply(answer), scenario)
+    got, seen = run(kind, lambda seen: packed(json_reply(answer), seen, always=True) if msgpack else json_reply(answer), scenario)
 
     assert got == answer
     assert [(s.method, s.path, s.query, s.headers['authorization']) for s in seen] == [(method, path, {}, f'Bearer {KEY}')]

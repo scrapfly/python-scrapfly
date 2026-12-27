@@ -22,6 +22,11 @@
 - `data`, `content_type` and `extraction_success` of an extraction with a webhook are `None`, `None` and `False`: they
   raised `KeyError`.
 - `extract` raises `ExtractionAPIError` for a 201 that names no job.
+- `start_crawl`, `get_crawl_status`, `get_crawl_contents`, `crawl_search`, `crawl_refresh_now`, `crawl_refresh_settings` and
+  `crawl_refresh_history` read the API's answer in msgpack too: on a `ScrapflyClient` opened with `with` or `open()`, with
+  msgpack installed (the `speedups` extra), they raised a JSON decode error although the API had answered, `start_crawl`
+  after the crawl had started and `crawl_search` after the search had run. The errors of every crawl call keep the API's
+  message and code there.
 
 ## 2.2.2 (2026-12-24)
 
