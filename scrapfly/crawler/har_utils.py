@@ -185,8 +185,9 @@ class HarArchive:
         if objects and 'log' in objects[0]:
             self._data = objects[0]
             self._log = self._data.get('log', {})
-            # Remaining objects are the entries
-            self._entries = objects[1:] if len(objects) > 1 else []
+            # A standard HAR keeps its entries in log.entries; Scrapfly
+            # streams them as the objects that follow the log.
+            self._entries = list(self._log.get('entries') or []) + objects[1:]
         else:
             # Fallback: standard HAR format
             self._data = json.loads(har_data) if isinstance(har_data, str) else {}
