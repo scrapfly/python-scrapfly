@@ -31,6 +31,8 @@
 - `Crawl.read_batch` sends its request as the other reads of a crawl do: through the client's `http_session`, with its
   `User-Agent`, `connect_timeout` and a read timeout of 160 seconds, and again on a network error, up to 5 times in all.
   The message of a refused request ends with the API's own message and code.
+- `Crawl.read_batch` reads a text content whose answer names no charset as UTF-8: every character outside ASCII was replaced
+  by `\ufffd`.
 
 ## 2.2.2 (2026-12-24)
 

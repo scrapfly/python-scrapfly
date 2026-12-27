@@ -60,3 +60,22 @@ def test_read_batch_formats(formats, parts, contents):
     batch, _ = run("sync", lambda seen: reply, scenario)
 
     assert batch == {PRODUCTS: contents}
+
+
+@pytest.mark.parametrize("content_type, encoding", [
+    pytest.param("text/markdown", "utf-8", id="no charset"),
+    pytest.param("text/markdown; charset=iso-8859-1", "iso-8859-1", id="charset"),
+])
+def test_read_batch_charset(content_type, encoding):
+    body = f"--b1\r\nContent-Type: {content_type}\r\nContent-Location: {PRODUCTS}\r\n\r\nCafé\r\n--b1--\r\n"
+
+    async def scenario(client):
+        crawl = Crawl(client, CrawlerConfig(url=PRODUCTS))
+        crawl._uuid = "crawl-1"
+
+        return crawl.read_batch([PRODUCTS], formats=["markdown"])
+
+    reply = 200, {"content-type": "multipart/related; boundary=b1"}, [body.encode(encoding)]
+    batch, _ = run("sync", lambda seen: reply, scenario)
+
+    assert batch == {PRODUCTS: {"markdown": "Café"}}

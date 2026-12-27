@@ -1742,9 +1742,7 @@ class ScrapflyApi(ScheduleClientMixin):
                 continue
 
             # Get content
-            content = part.get_content()
-            if isinstance(content, bytes):
-                content = content.decode('utf-8', errors='replace')
+            content = part.get_payload(decode=True).decode(part.get_content_charset('utf-8'), errors='replace')
 
             # Initialize URL dict if needed
             if content_location not in result:
