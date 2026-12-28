@@ -6,6 +6,7 @@ import re
 import logging
 import shutil
 import sys
+import time
 import warnings
 import zlib
 
@@ -25,7 +26,7 @@ from typing import List, Dict, Literal, Optional, Iterable, Iterator, Union, Tex
 import urllib3
 from requests.structures import CaseInsensitiveDict
 
-from .cookie_utils import parse_cookie_expires
+from .cookie_utils import parse_cookie_expires, parse_cookie_max_age
 from .scrape_config import ScrapeConfig
 from .screenshot_config import ScreenshotConfig
 from .extraction_config import ExtractionConfig
@@ -827,6 +828,12 @@ class ScrapeApiResponse(ApiResponse):
 
                     if expires:
                         expires = parse_cookie_expires(expires)
+
+                    max_age = parse_cookie_max_age(cookie.get('max-age', ''))
+
+                    # Max-Age takes precedence over Expires (RFC 6265, section 5.3)
+                    if max_age is not None:
+                        expires = int(time.time()) + max_age
 
                     response.cookies.set_cookie(Cookie(
                         version=cookie.get('version') if cookie.get('version') else None,

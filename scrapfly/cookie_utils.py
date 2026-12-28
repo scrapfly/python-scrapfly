@@ -8,6 +8,7 @@ _TIME = re.compile(r'^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\D.*)?$')
 _DAY = re.compile(r'^(\d{1,2})(?:\D.*)?$')
 _YEAR = re.compile(r'^(\d{2,4})(?:\D.*)?$')
 _EPOCH = re.compile(r'^[+-]?\d+(?:\.\d+)?$')
+_MAX_AGE = re.compile(r'-?\d+')
 _MONTHS = {
     'jan': 1,
     'feb': 2,
@@ -74,3 +75,15 @@ def parse_cookie_expires(value: str) -> Optional[Union[int, float]]:
         return datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc).timestamp()
     except ValueError:
         return None
+
+
+def parse_cookie_max_age(value: str) -> Optional[int]:
+    """Return the seconds of a cookie's Max-Age attribute, or None when the
+    value is not an integer, in which case the attribute is ignored
+    (RFC 6265, section 5.2.2)."""
+    value = value.strip()
+
+    if not _MAX_AGE.fullmatch(value):
+        return None
+
+    return int(value)
