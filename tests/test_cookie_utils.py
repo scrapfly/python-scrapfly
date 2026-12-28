@@ -1,9 +1,11 @@
+import time
+
 import pytest
 from requests import Request, Response
 
 from scrapfly import ScrapeConfig
 from scrapfly.api_response import ScrapeApiResponse
-from scrapfly.cookie_utils import parse_cookie_expires
+from scrapfly.cookie_utils import parse_cookie_expires, parse_cookie_max_age
 
 pytestmark = pytest.mark.unit
 
@@ -97,3 +99,49 @@ def test_invalid_cookie_expiration_does_not_drop_cookie():
 
     assert cookie.value == 'abc'
     assert cookie.expires is None
+
+
+@pytest.mark.parametrize(
+    'value, expected',
+    [
+        ('3600', 3600),
+        ('0', 0),
+        ('-1', -1),
+        ('', None),
+        ('+5', None),
+        ('1.5', None),
+        ('soon', None),
+    ],
+)
+def test_cookie_max_age(value, expected):
+    assert parse_cookie_max_age(value) == expected
+
+
+def test_cookie_max_age_reaches_upstream_response():
+    before = int(time.time())
+    response = _upstream_response('session=abc; Max-Age=3600; Path=/')
+    cookie = next(cookie for cookie in response.cookies if cookie.name == 'session')
+
+    assert before + 3600 <= cookie.expires <= int(time.time()) + 3600
+
+
+def test_cookie_max_age_takes_precedence_over_expires():
+    before = int(time.time())
+    response = _upstream_response('session=abc; Expires=Wed, 21-Oct-2026 07:28:00 GMT; Max-Age=3600; Path=/')
+    cookie = next(cookie for cookie in response.cookies if cookie.name == 'session')
+
+    assert before + 3600 <= cookie.expires <= int(time.time()) + 3600
+
+
+def test_zero_cookie_max_age_expires_cookie():
+    response = _upstream_response('session=; Max-Age=0; Path=/')
+    cookie = next(cookie for cookie in response.cookies if cookie.name == 'session')
+
+    assert cookie.is_expired()
+
+
+def test_invalid_cookie_max_age_keeps_expires():
+    response = _upstream_response('session=abc; Expires=Wed, 21-Oct-2026 07:28:00 GMT; Max-Age=soon; Path=/')
+    cookie = next(cookie for cookie in response.cookies if cookie.name == 'session')
+
+    assert cookie.expires == 1792567680
