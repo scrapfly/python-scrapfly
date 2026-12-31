@@ -1,4 +1,5 @@
 import time
+from http.cookiejar import LWPCookieJar
 
 import pytest
 from requests import Request, Response
@@ -46,6 +47,9 @@ def test_cookie_expiration_epochs_and_two_digit_years(value, expected):
         'Wed, 21 Oct 2026 24:28:00 GMT',
         'Wed, 31 Feb 2026 07:28:00 GMT',
         'Wed, 21 Oct 1500 07:28:00 GMT',
+        '9' * 400,
+        '-' + '9' * 400,
+        '9' * 5000,
     ],
 )
 def test_invalid_cookie_expiration(value):
@@ -107,6 +111,11 @@ def test_invalid_cookie_expiration_does_not_drop_cookie():
         ('3600', 3600),
         ('0', 0),
         ('-1', -1),
+        ('10000000000', 10_000_000_000),
+        ('10000000001', 10_000_000_000),
+        ('-10000000001', -10_000_000_000),
+        ('9' * 5000, 10_000_000_000),
+        ('-' + '9' * 5000, -10_000_000_000),
         ('', None),
         ('+5', None),
         ('1.5', None),
@@ -138,6 +147,20 @@ def test_zero_cookie_max_age_expires_cookie():
     cookie = next(cookie for cookie in response.cookies if cookie.name == 'session')
 
     assert cookie.is_expired()
+
+
+@pytest.mark.parametrize('attribute', ['Max-Age', 'Expires'])
+def test_oversized_cookie_lifetime(attribute, tmp_path):
+    """A number of any length keeps its cookie, which a cookie file can hold."""
+    response = _upstream_response(f"session=abc; {attribute}={'9' * 400}; Path=/")
+    jar = LWPCookieJar(tmp_path / 'cookies.txt')
+
+    for cookie in response.cookies:
+        jar.set_cookie(cookie)
+    jar.save()
+
+    assert response.cookies['session'] == 'abc'
+    assert 'session=abc' in (tmp_path / 'cookies.txt').read_text()
 
 
 def test_invalid_cookie_max_age_keeps_expires():
