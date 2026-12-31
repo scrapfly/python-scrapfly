@@ -11,7 +11,7 @@ import traceback
 import tracemalloc
 from io import BytesIO
 from itertools import islice
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
@@ -57,6 +57,7 @@ class Seen:
     query: Dict[str, List[str]]
     body: bytes
     headers: Dict[str, str]
+    url: str
 
 
 Reply = Tuple[int, Dict[str, str], List[bytes]]
@@ -95,10 +96,10 @@ def _seen(method: str, url: str, body, headers) -> Seen:
     split = urlsplit(url)
     body = body.encode() if isinstance(body, str) else (body or b'')
 
-    return Seen(method, split.path, parse_qs(split.query), body, {k.lower(): v for k, v in headers.items()})
+    return Seen(method, split.path, parse_qs(split.query), body, {k.lower(): v for k, v in headers.items()}, url)
 
 
-def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None):
+def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None, host: str = HOST):
     """Run `scenario(client)` on a ScrapflyClient or an AsyncScrapflyClient wired to `server`; returns (result, requests seen)."""
     seen: List[Seen] = []
 
@@ -107,7 +108,7 @@ def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None)
         monkeypatch.setattr(async_client, 'retry_delay', lambda attempt: 0)
 
     if kind == 'sync':
-        scrapfly = ScrapflyClient(key=KEY, host=HOST)
+        scrapfly = ScrapflyClient(key=KEY, host=host)
 
         def handler(method, url, params=None, headers=None, data=None, json=None, files=None, **options):
             # The session's merge is what requests.request applies before sending.
@@ -190,7 +191,7 @@ def run(kind: str, server: Callable[[Seen], object], scenario, monkeypatch=None)
             return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
     async def main():
-        async with Client(key=KEY, host=HOST) as scrapfly:
+        async with Client(key=KEY, host=host) as scrapfly:
             return await scenario(scrapfly)
 
     return asyncio.run(main()), seen
@@ -659,7 +660,7 @@ def test_an_error_envelope_with_upstream_errors_allowed_is_returned(kind):
     assert response.screenshot_success is False
 
 
-@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('kind', [*CLIENTS, 'open'])
 @pytest.mark.parametrize('listens,sends', [(True, 1), (False, 5)], ids=['dropped', 'refused'])
 def test_scrape_resend_over_a_socket(kind, listens, sends, monkeypatch):
     """The errors the HTTP libraries raise themselves: a connection that drops, and one that is refused."""
@@ -691,6 +692,10 @@ def test_scrape_resend_over_a_socket(kind, listens, sends, monkeypatch):
 
             if kind == 'sync':
                 return ScrapflyClient(key=KEY, host=host).scrape(config)
+
+            if kind == 'open':
+                with ScrapflyClient(key=KEY, host=host) as scrapfly:
+                    return scrapfly.scrape(config)
 
             async with AsyncScrapflyClient(key=KEY, host=host) as scrapfly:
                 return await scrapfly.scrape(config)
@@ -745,6 +750,141 @@ def test_scrape_redirect_is_returned(kind, config):
         server.shutdown()
 
     assert (requested, result.status_code) == ([config.get('method', 'GET')], 302)
+
+
+def https_address(url: str) -> str:
+    """The https address an http host redirects `url` to: its own name, with no user and no port."""
+    asked = urlsplit(url)
+
+    return asked._replace(scheme='https', netloc=asked.hostname).geturl()
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('method, data', [('GET', None), ('POST', {'page': 1})], ids=['get', 'post'])
+@pytest.mark.parametrize('status, host', [
+    pytest.param(301, 'http://api.scrapfly.test', id='301'),
+    pytest.param(308, 'http://api.scrapfly.test', id='308'),
+    pytest.param(308, 'http://api.scrapfly.test:80', id='standard port'),
+    pytest.param(308, 'http://user:pass@api.scrapfly.test', id='user'),
+])
+def test_scrape_https_upgrade(kind, method, data, status, host, monkeypatch):
+    """A scrape goes once to the https address of its host, with its method, its headers and its body."""
+    def server(seen: Seen):
+        if seen.url.startswith('http://'):
+            return status, {'location': https_address(seen.url)}, []
+
+        return json_reply(envelope('page'))
+
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/', method=method, data=data)))
+
+    answer, (asked, upgraded) = run(kind, server, scenario, monkeypatch, host)
+
+    assert answer.content == 'page'
+    assert upgraded.url == asked.url.replace('http://', 'https://', 1).replace(':80/', '/', 1)
+    assert replace(upgraded, url=asked.url) == asked
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('host, location', [
+    pytest.param('http://api.scrapfly.test', lambda url: url.replace('http://api', 'https://www', 1), id='other host'),
+    pytest.param('http://api.scrapfly.test', lambda url: url.replace('http://', 'https://', 1).replace('/scrape?', '/login?', 1), id='other path'),
+    pytest.param('http://api.scrapfly.test', lambda url: url.replace('http://', 'https://', 1) + '&page=2', id='other query'),
+    pytest.param('http://api.scrapfly.test', lambda url: url.replace('http://', 'https://', 1) + '#top', id='fragment'),
+    pytest.param('http://api.scrapfly.test', lambda url: url.replace('http://', 'https://user@', 1), id='user'),
+    pytest.param('http://api.scrapfly.test', lambda url: url.replace('http://api.scrapfly.test', 'https://api.scrapfly.test:8443', 1), id='other port'),
+    pytest.param('http://api.scrapfly.test:8080', https_address, id='from another port'),
+    pytest.param('http://api.scrapfly.test', lambda url: url, id='same address'),
+    pytest.param('https://api.scrapfly.test', lambda url: url.replace('https://', 'http://', 1), id='https to http'),
+    pytest.param('http://api.scrapfly.test', lambda url: 'https://[api/scrape', id='malformed'),
+])
+def test_scrape_other_redirect(kind, host, location, monkeypatch):
+    """Any other redirect is the answer of the scrape."""
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/', proxified_response=True)))
+
+    answer, requests_seen = run(kind, lambda seen: (308, {'location': location(seen.url)}, []), scenario, monkeypatch, host)
+
+    assert (answer.status_code, len(requests_seen)) == (308, 1)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+def test_scrape_second_redirect(kind, monkeypatch):
+    """The redirect of the https address is the answer of the scrape, back to http as well."""
+    def server(seen: Seen):
+        if seen.url.startswith('http://'):
+            return 308, {'location': https_address(seen.url)}, []
+
+        return 302, {'location': seen.url.replace('https://', 'http://', 1)}, []
+
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/', proxified_response=True)))
+
+    answer, requests_seen = run(kind, server, scenario, monkeypatch, 'http://api.scrapfly.test')
+
+    assert (answer.status_code, len(requests_seen)) == (302, 2)
+
+
+@pytest.mark.parametrize('kind', CLIENTS)
+@pytest.mark.parametrize('failure, sends', [(REFUSED, 5), (DROP, 1)], ids=['refused', 'dropped'])
+def test_scrape_https_upgrade_failure(kind, failure, sends, monkeypatch):
+    """The request to the https address alone is sent again, and only when its connection is refused."""
+    schemes = []
+
+    def server(seen: Seen):
+        schemes.append(urlsplit(seen.url).scheme)
+
+        return (308, {'location': https_address(seen.url)}, []) if schemes[-1] == 'http' else failure
+
+    async def scenario(scrapfly):
+        return await resolve(scrapfly.scrape(ScrapeConfig(url='https://web-scraping.dev/')))
+
+    with pytest.raises((requests.ConnectionError, httpx.TransportError)):
+        run(kind, server, scenario, monkeypatch, 'http://api.scrapfly.test')
+
+    assert schemes == ['http', *['https'] * sends]
+
+
+@pytest.mark.parametrize('opened', [False, True], ids=['sync', 'open'])
+@pytest.mark.parametrize('call, sends', [
+    *[pytest.param(*row.values, 1, id=row.id) for row in RUN_BY_THE_API if row.id != 'scrape'],
+    pytest.param(lambda scrapfly: scrapfly.get_crawl_status('0198aaaa'), 5, id='crawl-status'),
+])
+def test_redirect_to_a_refused_connection(call, sends, opened, monkeypatch):
+    """A call the API runs was sent once its redirect is followed: it is not sent again. A read is."""
+    monkeypatch.setattr(client, 'retry_delay', lambda attempt: 0)
+    asked = []
+
+    class Api(BaseHTTPRequestHandler):
+        def answer(self):
+            asked.append(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+            self.send_response(307)
+            self.send_header('Location', refused)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        do_GET = do_POST = answer
+
+        def log_message(self, *args):
+            pass
+
+    with socket.create_server(('127.0.0.1', 0)) as listener:
+        refused = f'http://127.0.0.1:{listener.getsockname()[1]}/next'
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Api) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        scrapfly = ScrapflyClient(key=KEY, host=f'http://127.0.0.1:{server.server_port}')
+
+        if opened:
+            scrapfly.open()
+
+        with pytest.raises(requests.ConnectionError):
+            call(scrapfly)
+
+        scrapfly.close()
+        server.shutdown()
+
+    assert len(asked) == sends
 
 
 def test_screenshot_redirect_is_followed():

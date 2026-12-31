@@ -163,6 +163,16 @@ class ScrapflyClient(ScrapflyApi):
 
         return options
 
+    def _is_redirected(self, call: Call, options: Dict[str, Any], error: requests.RequestException) -> bool:
+        """Whether `error` is of an address `call` was redirected to: the call itself was sent."""
+        if error.request is None:
+            return False
+
+        session = self._sending_session or Session()
+        asked = session.prepare_request(requests.Request(call.method, call.url, params=options.get('params')))
+
+        return error.request.url != asked.url
+
     def _perform(self, step: Call | Sleep | Work) -> Any:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
@@ -181,7 +191,7 @@ class ScrapflyClient(ScrapflyApi):
             except (*NetworkError, requests.RequestException) as error:
                 retries = isinstance(error, NetworkError) and attempt + 1 < step.tries
 
-                if not step.repeatable and not _is_connect_error(error):
+                if not step.repeatable and (not _is_connect_error(error) or self._is_redirected(step, options, error)):
                     retries = False
 
                 if retries:

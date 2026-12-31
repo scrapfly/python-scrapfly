@@ -71,6 +71,35 @@ class Call:
         self.repeatable = repeatable
         self.options = options
 
+    def https_upgrade(self, response: Response) -> Optional['Call']:
+        """
+        The same call to the https address of its host, when `response` is the host's own redirect to it: the address
+        asked in http, on the standard port, with https and nothing else changed. None for any other answer.
+        """
+        if not response.is_redirect:
+            return None
+
+        asked = urlsplit(response.url)
+
+        try:
+            to = urlsplit(response.headers['location'])
+            standard = asked.port in (None, 80) and to.port in (None, 443)
+        except ValueError:
+            return None
+
+        if not standard or (asked.scheme, to.scheme) != ('http', 'https') or '@' in to.netloc or to.fragment:
+            return None
+
+        if (to.hostname, to.path, to.query) != (asked.hostname, asked.path, asked.query):
+            return None
+
+        # The host answers without its user, which the second request needs too.
+        own = urlsplit(self.url)
+        netloc = own.netloc if own.port is None else own.netloc.rpartition(':')[0]
+        url = own._replace(scheme='https', netloc=netloc).geturl()
+
+        return Call(self.method, url, tries=self.tries, repeatable=self.repeatable, **self.options)
+
     @property
     def stream(self) -> bool:
         return bool(self.options.get('stream'))

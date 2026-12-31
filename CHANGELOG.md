@@ -8,7 +8,9 @@
   They were sent up to 5 times when the connection dropped before the answer too, so one call could be charged twice.
   The dropped connection is now raised at once: `requests.ConnectionError` from `ScrapflyClient`,
   `httpx.TransportError` from `AsyncScrapflyClient`. `ScrapflyMiddleware` follows the same rule for a Scrapy request.
-- `ScrapflyClient` returns the redirect of a scraped page instead of following it, as `AsyncScrapflyClient` does.
+- `ScrapflyClient` returns the redirect of a scraped page instead of following it, as `AsyncScrapflyClient` does. Both
+  follow one redirect of a scrape: the one of a `host` given in `http://` to the same address in `https://`, with the
+  method, the headers and the body of the scrape.
 
 ### Fixed
 

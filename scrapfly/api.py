@@ -743,8 +743,13 @@ class ScrapflyApi(ScheduleClientMixin):
     def _scrape(self, scrape_config:ScrapeConfig, no_raise:bool=False) -> Steps[ScrapeApiResponse]:
         try:
             logger.debug('--> %s Scrapping %s' % (scrape_config.method, scrape_config.url))
-            # The redirect of the scraped page is the answer.
-            response = yield Call(tries=5, repeatable=False, allow_redirects=False, **self._scrape_request(scrape_config=scrape_config))
+            # The redirect of the scraped page is the answer. The host's own, from http to https, is followed.
+            call = Call(tries=5, repeatable=False, allow_redirects=False, **self._scrape_request(scrape_config=scrape_config))
+            response = yield call
+            https_call = call.https_upgrade(response)
+
+            if https_call is not None:
+                response = yield https_call
 
             if scrape_config.proxified_response is True:
                 # Proxified mode: the API returns the raw upstream response
