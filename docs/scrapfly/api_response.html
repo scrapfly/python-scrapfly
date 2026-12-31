@@ -1375,6 +1375,12 @@ def payload(response: Response) -&gt; Any:
                     if expires:
                         expires = parse_cookie_expires(expires)
 
+                    max_age = parse_cookie_max_age(cookie.get(&#39;max-age&#39;, &#39;&#39;))
+
+                    # Max-Age takes precedence over Expires (RFC 6265, section 5.3)
+                    if max_age is not None:
+                        expires = int(time.time()) + max_age
+
                     response.cookies.set_cookie(Cookie(
                         version=cookie.get(&#39;version&#39;) if cookie.get(&#39;version&#39;) else None,
                         name=name,
@@ -1824,6 +1830,12 @@ def upstream_status_code(self) -&gt; Optional[int]:
 
                 if expires:
                     expires = parse_cookie_expires(expires)
+
+                max_age = parse_cookie_max_age(cookie.get(&#39;max-age&#39;, &#39;&#39;))
+
+                # Max-Age takes precedence over Expires (RFC 6265, section 5.3)
+                if max_age is not None:
+                    expires = int(time.time()) + max_age
 
                 response.cookies.set_cookie(Cookie(
                     version=cookie.get(&#39;version&#39;) if cookie.get(&#39;version&#39;) else None,

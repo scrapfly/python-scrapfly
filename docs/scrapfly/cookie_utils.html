@@ -45,18 +45,20 @@ el.replaceWith(d);
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="scrapfly.cookie_utils.parse_cookie_expires"><code class="name flex">
-<span>def <span class="ident">parse_cookie_expires</span></span>(<span>value: str) ‑> int | float | None</span>
+<span>def <span class="ident">parse_cookie_expires</span></span>(<span>value: str) ‑> float | None</span>
 </code></dt>
 <dd>
 <details class="source">
 <summary>
 <span>Expand source code</span>
 </summary>
-<pre><code class="python">def parse_cookie_expires(value: str) -&gt; Optional[Union[int, float]]:
+<pre><code class="python">def parse_cookie_expires(value: str) -&gt; Optional[float]:
     value = value.strip()
 
     if _EPOCH.fullmatch(value):
-        return float(value) if &#39;.&#39; in value else int(value)
+        # float() reads any number of digits, int() refuses more than 4300.
+        seconds = float(value)
+        return seconds if isfinite(seconds) else None
 
     day = None
     month = None
@@ -105,6 +107,29 @@ el.replaceWith(d);
 </details>
 <div class="desc"></div>
 </dd>
+<dt id="scrapfly.cookie_utils.parse_cookie_max_age"><code class="name flex">
+<span>def <span class="ident">parse_cookie_max_age</span></span>(<span>value: str) ‑> int | None</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def parse_cookie_max_age(value: str) -&gt; Optional[int]:
+    &#34;&#34;&#34;Return the seconds of a cookie&#39;s Max-Age attribute, at most
+    _MAX_AGE_LIMIT either way, or None when the value is not an integer, in
+    which case the attribute is ignored (RFC 6265, section 5.2.2).&#34;&#34;&#34;
+    value = value.strip()
+
+    if not _MAX_AGE.fullmatch(value):
+        return None
+
+    return int(max(-_MAX_AGE_LIMIT, min(float(value), _MAX_AGE_LIMIT)))</code></pre>
+</details>
+<div class="desc"><p>Return the seconds of a cookie's Max-Age attribute, at most
+_MAX_AGE_LIMIT either way, or None when the value is not an integer, in
+which case the attribute is ignored (RFC 6265, section 5.2.2).</p></div>
+</dd>
 </dl>
 </section>
 <section>
@@ -123,6 +148,7 @@ el.replaceWith(d);
 <li><h3><a href="#header-functions">Functions</a></h3>
 <ul class="">
 <li><code><a title="scrapfly.cookie_utils.parse_cookie_expires" href="#scrapfly.cookie_utils.parse_cookie_expires">parse_cookie_expires</a></code></li>
+<li><code><a title="scrapfly.cookie_utils.parse_cookie_max_age" href="#scrapfly.cookie_utils.parse_cookie_max_age">parse_cookie_max_age</a></code></li>
 </ul>
 </li>
 </ul>

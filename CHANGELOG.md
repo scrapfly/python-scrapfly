@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.3 (2026-12-31)
+
+### Fixed
+
+- `upstream_result_into_response` sets a cookie's expiry from its `Max-Age`, which takes precedence over `Expires`, and
+  no longer raises on a number of hundreds of digits in either.
+
 ## 2.4.2 (2026-12-27)
 
 ### Fixed
