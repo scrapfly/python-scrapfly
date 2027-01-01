@@ -607,6 +607,18 @@ class LargeObjectApiResponse(ApiResponse):
         return 'text' if self.format == 'clob' else 'binary'
 
 
+def _write_content(file: Union[TextIO, BytesIO], content: Union[str, bytes, BytesIO]) -> None:
+    """Write to an open file: a text goes to a text file as it is and to a binary file as UTF-8."""
+    if isinstance(content, str):
+        # Only a text file has an encoding, which is None for a StringIO
+        file.write(content if hasattr(file, 'encoding') else content.encode('utf-8'))
+    elif isinstance(content, bytes):
+        file.write(content)
+    else:
+        content.seek(0)
+        shutil.copyfileobj(content, file, length=131072)
+
+
 class ScrapeApiResponse(ApiResponse):
     scrape_config:ScrapeConfig
     large_object_handler:Callable
@@ -860,58 +872,59 @@ class ScrapeApiResponse(ApiResponse):
 
         return response
 
-    def sink(self, path: Optional[str] = None, name: Optional[str] = None, file: Optional[Union[TextIO, BytesIO]] = None, content: Optional[Union[str, bytes]] = None):
+    def sink(self, path: Optional[str] = None, name: Optional[str] = None, file: Optional[Union[TextIO, BytesIO]] = None, content: Optional[Union[str, bytes]] = None) -> Optional[str]:
+        """
+            Write the scraped content, or `content`, to a file.
+
+            The file is created in the directory `path`, the current one by default, under `name` or a name made from
+            the scraped URL, and its path is returned. A given `file`, binary or text, is written instead and stays open.
+        """
         file_content = content or self.scrape_result['content']
-        file_path = None
         file_extension = None
+
+        if file:
+            _write_content(file, file_content)
+            file.flush()
+
+            return None
 
         if name:
             name_parts = name.split('.')
             if len(name_parts) > 1:
                 file_extension = name_parts[-1]
 
-        if not file:
-            if file_extension is None:
-                try:
-                    mime_type = self.scrape_result['response_headers']['content-type']
-                except KeyError:
-                    mime_type = 'application/octet-stream'
+        if file_extension is None:
+            try:
+                mime_type = self.scrape_result['response_headers']['content-type']
+            except KeyError:
+                mime_type = 'application/octet-stream'
 
-                if ';' in mime_type:
-                    mime_type = mime_type.split(';')[0]
+            if ';' in mime_type:
+                mime_type = mime_type.split(';')[0]
 
-                file_extension = '.' + mime_type.split('/')[1]
+            file_extension = '.' + mime_type.split('/')[1]
 
-            if not name:
-                name = self.config['url'].split('/')[-1]
+        if not name:
+            name = self.config['url'].split('/')[-1]
 
-            if name.find(file_extension) == -1:
-                name += file_extension
+        # Nothing after the last slash: the name is made from the whole URL
+        if not name:
+            name = re.sub(r'(https|http)?://', '', self.config['url']).replace('/', '-')
 
-            file_path = path + '/' + name if path is not None else name
+            if name[-1] == '-':
+                name = name[:-1]
 
-            if file_path == file_extension:
-                url = re.sub(r'(https|http)?://', '', self.config['url']).replace('/', '-')
+        if name.find(file_extension) == -1:
+            name += file_extension
 
-                if url[-1] == '-':
-                    url = url[:-1]
+        file_path = path + '/' + name if path else name
 
-                url += file_extension
-
-                file_path = url
-
-            file = open(file_path, 'wb')
-
-        if isinstance(file_content, str):
-            file_content = BytesIO(file_content.encode('utf-8'))
-        elif isinstance(file_content, bytes):
-            file_content = BytesIO(file_content)
-
-        file_content.seek(0)
-        with file as f:
-            shutil.copyfileobj(file_content, f, length=131072)
+        with open(file_path, 'wb') as created:
+            _write_content(created, file_content)
 
         logger.info('file %s created' % file_path)
+
+        return file_path
 
     def raise_for_result(self, raise_on_upstream_error=True, error_class=ApiHttpClientError):
         super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)

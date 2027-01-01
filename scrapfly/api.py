@@ -1222,62 +1222,12 @@ class ScrapflyApi(ScheduleClientMixin):
 
         api_response.sink(path=path, name=name, content=screenshot_response.content)
 
-    def sink(self, api_response:ScrapeApiResponse, content:Optional[Union[str, bytes]]=None, path: Optional[str] = None, name: Optional[str] = None, file: Optional[Union[TextIO, BytesIO]] = None) -> str:
-        scrape_result = api_response.result['result']
-        scrape_config = api_response.result['config']
-
-        file_content = content or scrape_result['content']
-        file_path = None
-        file_extension = None
-
-        if name:
-            name_parts = name.split('.')
-            if len(name_parts) > 1:
-                file_extension = name_parts[-1]
-
-        if not file:
-            if file_extension is None:
-                try:
-                    mime_type = scrape_result['response_headers']['content-type']
-                except KeyError:
-                    mime_type = 'application/octet-stream'
-
-                if ';' in mime_type:
-                    mime_type = mime_type.split(';')[0]
-
-                file_extension = '.' + mime_type.split('/')[1]
-
-            if not name:
-                name = scrape_config['url'].split('/')[-1]
-
-            if name.find(file_extension) == -1:
-                name += file_extension
-
-            file_path = path + '/' + name if path else name
-
-            if file_path == file_extension:
-                url = re.sub(r'(https|http)?://', '', api_response.config['url']).replace('/', '-')
-
-                if url[-1] == '-':
-                    url = url[:-1]
-
-                url += file_extension
-
-                file_path = url
-
-            file = open(file_path, 'wb')
-
-        if isinstance(file_content, str):
-            file_content = BytesIO(file_content.encode('utf-8'))
-        elif isinstance(file_content, bytes):
-            file_content = BytesIO(file_content)
-
-        file_content.seek(0)
-        with file as f:
-            shutil.copyfileobj(file_content, f, length=131072)
-
-        logger.info('file %s created' % file_path)
-        return file_path
+    def sink(self, api_response:ScrapeApiResponse, content:Optional[Union[str, bytes]]=None, path: Optional[str] = None, name: Optional[str] = None, file: Optional[Union[TextIO, BytesIO]] = None) -> Optional[str]:
+        """
+        Write the content of a scrape, or `content`, to a file: see ScrapeApiResponse.sink
+        :return: The path of the created file, None with a given `file`
+        """
+        return api_response.sink(path=path, name=name, file=file, content=content)
 
     def _large_objects(self, body) -> Steps[Callable]:
         """The clob or blob a scrape result points to, fetched before the response is built from it."""
