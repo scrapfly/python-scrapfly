@@ -1,5 +1,6 @@
 import gzip
 import json
+import time
 
 import pytest
 
@@ -38,3 +39,31 @@ def test_entries_from_standard_and_streamed_har(har_data):
     [entry] = har.get_entries()
     assert (entry.status_code, entry.content) == (200, b'<p>hi</p>')
     assert har.find_by_url('https://web-scraping.dev/').url == 'https://web-scraping.dev/'
+
+
+@pytest.mark.parametrize('separator', ['', '\n', ' \r\n\t'])
+def test_streamed_entries_with_whitespace_between_them(separator):
+    log = json.dumps({'log': {**LOG, 'entries': []}})
+    entries = [{**ENTRY, 'time': number} for number in range(3)]
+
+    har = HarArchive(separator.join(['', log, *map(json.dumps, entries), '']).encode())
+
+    assert [entry.time for entry in har.iter_entries()] == [0, 1, 2]
+
+
+def test_streamed_entries_end_at_the_first_one_cut_short():
+    har = HarArchive(STREAMED_HAR + json.dumps(ENTRY).encode()[:-10])
+
+    assert len(har) == 1
+
+
+def test_a_large_streamed_har_is_read_in_linear_time():
+    entry = json.dumps({**ENTRY, 'comment': 'x' * 1000}).encode()
+    har_data = STREAMED_HAR + entry * 8000
+
+    start = time.monotonic()
+    har = HarArchive(har_data)
+
+    # Well under a second, and more than ten when each entry copies the rest of the archive.
+    assert time.monotonic() - start < 5
+    assert len(har) == 8001
