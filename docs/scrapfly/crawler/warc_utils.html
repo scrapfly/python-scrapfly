@@ -216,6 +216,69 @@ for page in pages:
             if record.record_type == &#39;response&#39; and record.status_code:
                 yield record
 
+    def iter_pages(self) -&gt; Iterator[WarcRecord]:
+        &#34;&#34;&#34;
+        Iterate through the pages of the crawl
+
+        Each requested URL comes once, with its newest response: a redirect only
+        when the page it leads to has no record. The site&#39;s robots.txt is left out.
+        The WARC is read to its end before the first page is given.
+
+        Yields:
+            WarcRecord: The response record of each page
+        &#34;&#34;&#34;
+        kept = {}
+        answered = set()
+
+        for index, record in enumerate(self.iter_responses()):
+            url = record.requested_url
+
+            if urlsplit(url).path == &#39;/robots.txt&#39;:
+                continue
+
+            if record.is_empty_redirect:
+                if url in answered:
+                    continue
+            else:
+                answered.add(url)
+
+            kept[url] = index
+
+        indexes = set(kept.values())
+
+        for index, record in enumerate(self.iter_responses()):
+            if index in indexes:
+                yield record
+
+    def find_page(self, url: str) -&gt; Optional[WarcRecord]:
+        &#34;&#34;&#34;
+        Find the newest response to a URL
+
+        Args:
+            url: The URL the crawl requested, or else a URL that answered
+
+        Returns:
+            WarcRecord: For a requested URL, its page, or its redirect when the page
+            it leads to has no record. For a URL that only answered, its newest page, or its
+            newest redirect when it gave no page. None if the crawl has no response for it
+        &#34;&#34;&#34;
+        page = None
+        redirect = None
+        answer = None
+
+        for record in self.iter_responses():
+            if record.requested_url == url:
+                if record.is_empty_redirect:
+                    redirect = record
+                else:
+                    page = record
+
+            if record.url == url:
+                if answer is None or answer.is_empty_redirect or not record.is_empty_redirect:
+                    answer = record
+
+        return page or redirect or answer
+
     def get_pages(self) -&gt; List[Dict]:
         &#34;&#34;&#34;
         Get all crawled pages as simple dictionaries
@@ -366,6 +429,57 @@ for page in pages:
 </dl></div>
 <h3>Methods</h3>
 <dl>
+<dt id="scrapfly.crawler.warc_utils.WarcParser.find_page"><code class="name flex">
+<span>def <span class="ident">find_page</span></span>(<span>self, url: str) ‑> <a title="scrapfly.crawler.warc_utils.WarcRecord" href="#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a> | None</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def find_page(self, url: str) -&gt; Optional[WarcRecord]:
+    &#34;&#34;&#34;
+    Find the newest response to a URL
+
+    Args:
+        url: The URL the crawl requested, or else a URL that answered
+
+    Returns:
+        WarcRecord: For a requested URL, its page, or its redirect when the page
+        it leads to has no record. For a URL that only answered, its newest page, or its
+        newest redirect when it gave no page. None if the crawl has no response for it
+    &#34;&#34;&#34;
+    page = None
+    redirect = None
+    answer = None
+
+    for record in self.iter_responses():
+        if record.requested_url == url:
+            if record.is_empty_redirect:
+                redirect = record
+            else:
+                page = record
+
+        if record.url == url:
+            if answer is None or answer.is_empty_redirect or not record.is_empty_redirect:
+                answer = record
+
+    return page or redirect or answer</code></pre>
+</details>
+<div class="desc"><p>Find the newest response to a URL</p>
+<dl>
+<dt>Args</dt>
+<dt>-----=</dt>
+<dt><strong><code>url</code></strong></dt>
+<dd>The URL the crawl requested, or else a URL that answered</dd>
+<dt>Returns</dt>
+<dt>-----=</dt>
+<dt><code><a title="scrapfly.crawler.warc_utils.WarcRecord" href="#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a></code></dt>
+<dd>For a requested URL, its page, or its redirect when the page</dd>
+</dl>
+<p>it leads to has no record. For a URL that only answered, its newest page, or its
+newest redirect when it gave no page. None if the crawl has no response for it</p></div>
+</dd>
 <dt id="scrapfly.crawler.warc_utils.WarcParser.get_pages"><code class="name flex">
 <span>def <span class="ident">get_pages</span></span>(<span>self) ‑> List[Dict]</span>
 </code></dt>
@@ -418,6 +532,59 @@ for page in pages:
     print(f&quot;{page['url']}: {len(page['content'])} bytes&quot;)
     html = page['content'].decode('utf-8')
 </code></pre></div>
+</dd>
+<dt id="scrapfly.crawler.warc_utils.WarcParser.iter_pages"><code class="name flex">
+<span>def <span class="ident">iter_pages</span></span>(<span>self) ‑> Iterator[<a title="scrapfly.crawler.warc_utils.WarcRecord" href="#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a>]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def iter_pages(self) -&gt; Iterator[WarcRecord]:
+    &#34;&#34;&#34;
+    Iterate through the pages of the crawl
+
+    Each requested URL comes once, with its newest response: a redirect only
+    when the page it leads to has no record. The site&#39;s robots.txt is left out.
+    The WARC is read to its end before the first page is given.
+
+    Yields:
+        WarcRecord: The response record of each page
+    &#34;&#34;&#34;
+    kept = {}
+    answered = set()
+
+    for index, record in enumerate(self.iter_responses()):
+        url = record.requested_url
+
+        if urlsplit(url).path == &#39;/robots.txt&#39;:
+            continue
+
+        if record.is_empty_redirect:
+            if url in answered:
+                continue
+        else:
+            answered.add(url)
+
+        kept[url] = index
+
+    indexes = set(kept.values())
+
+    for index, record in enumerate(self.iter_responses()):
+        if index in indexes:
+            yield record</code></pre>
+</details>
+<div class="desc"><p>Iterate through the pages of the crawl</p>
+<p>Each requested URL comes once, with its newest response: a redirect only
+when the page it leads to has no record. The site's robots.txt is left out.
+The WARC is read to its end before the first page is given.</p>
+<dl>
+<dt>Yields</dt>
+<dt>-----=</dt>
+<dt><code><a title="scrapfly.crawler.warc_utils.WarcRecord" href="#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a></code></dt>
+<dd>The response record of each page</dd>
+</dl></div>
 </dd>
 <dt id="scrapfly.crawler.warc_utils.WarcParser.iter_records"><code class="name flex">
 <span>def <span class="ident">iter_records</span></span>(<span>self) ‑> Iterator[<a title="scrapfly.crawler.warc_utils.WarcRecord" href="#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a>]</span>
@@ -547,6 +714,16 @@ class WarcRecord:
         &#34;&#34;&#34;The proxy country of the scrape&#34;&#34;&#34;
         return (self.warc_headers or {}).get(&#39;WARC-Scrape-Country&#39;)
 
+    @property
+    def is_empty_redirect(self) -&gt; bool:
+        &#34;&#34;&#34;Whether the record is a redirect without a body&#34;&#34;&#34;
+        return 300 &lt;= (self.status_code or 0) &lt; 400 and not self.content
+
+    @property
+    def requested_url(self) -&gt; str:
+        &#34;&#34;&#34;The URL the crawl asked for, another one than url behind a redirect&#34;&#34;&#34;
+        return self.warc_headers.get(&#39;WARC-Refers-To-Target-URI&#39;) or self.url
+
     def __repr__(self):
         return f&#34;WarcRecord(type={self.record_type}, url={self.url}, status={self.status_code})&#34;</code></pre>
 </details>
@@ -591,6 +768,19 @@ def duration(self) -&gt; Optional[float]:
 <dd>
 <div class="desc"></div>
 </dd>
+<dt id="scrapfly.crawler.warc_utils.WarcRecord.is_empty_redirect"><code class="name">prop <span class="ident">is_empty_redirect</span> : bool</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def is_empty_redirect(self) -&gt; bool:
+    &#34;&#34;&#34;Whether the record is a redirect without a body&#34;&#34;&#34;
+    return 300 &lt;= (self.status_code or 0) &lt; 400 and not self.content</code></pre>
+</details>
+<div class="desc"><p>Whether the record is a redirect without a body</p></div>
+</dd>
 <dt id="scrapfly.crawler.warc_utils.WarcRecord.log_id"><code class="name">prop <span class="ident">log_id</span> : str | None</code></dt>
 <dd>
 <details class="source">
@@ -607,6 +797,19 @@ def log_id(self) -&gt; Optional[str]:
 <dt id="scrapfly.crawler.warc_utils.WarcRecord.record_type"><code class="name">var <span class="ident">record_type</span> : str</code></dt>
 <dd>
 <div class="desc"></div>
+</dd>
+<dt id="scrapfly.crawler.warc_utils.WarcRecord.requested_url"><code class="name">prop <span class="ident">requested_url</span> : str</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def requested_url(self) -&gt; str:
+    &#34;&#34;&#34;The URL the crawl asked for, another one than url behind a redirect&#34;&#34;&#34;
+    return self.warc_headers.get(&#39;WARC-Refers-To-Target-URI&#39;) or self.url</code></pre>
+</details>
+<div class="desc"><p>The URL the crawl asked for, another one than url behind a redirect</p></div>
 </dd>
 <dt id="scrapfly.crawler.warc_utils.WarcRecord.status_code"><code class="name">var <span class="ident">status_code</span> : int | None</code></dt>
 <dd>
@@ -645,7 +848,9 @@ def log_id(self) -&gt; Optional[str]:
 <li>
 <h4><code><a title="scrapfly.crawler.warc_utils.WarcParser" href="#scrapfly.crawler.warc_utils.WarcParser">WarcParser</a></code></h4>
 <ul class="">
+<li><code><a title="scrapfly.crawler.warc_utils.WarcParser.find_page" href="#scrapfly.crawler.warc_utils.WarcParser.find_page">find_page</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcParser.get_pages" href="#scrapfly.crawler.warc_utils.WarcParser.get_pages">get_pages</a></code></li>
+<li><code><a title="scrapfly.crawler.warc_utils.WarcParser.iter_pages" href="#scrapfly.crawler.warc_utils.WarcParser.iter_pages">iter_pages</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcParser.iter_records" href="#scrapfly.crawler.warc_utils.WarcParser.iter_records">iter_records</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcParser.iter_responses" href="#scrapfly.crawler.warc_utils.WarcParser.iter_responses">iter_responses</a></code></li>
 </ul>
@@ -657,8 +862,10 @@ def log_id(self) -&gt; Optional[str]:
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.country" href="#scrapfly.crawler.warc_utils.WarcRecord.country">country</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.duration" href="#scrapfly.crawler.warc_utils.WarcRecord.duration">duration</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.headers" href="#scrapfly.crawler.warc_utils.WarcRecord.headers">headers</a></code></li>
+<li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.is_empty_redirect" href="#scrapfly.crawler.warc_utils.WarcRecord.is_empty_redirect">is_empty_redirect</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.log_id" href="#scrapfly.crawler.warc_utils.WarcRecord.log_id">log_id</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.record_type" href="#scrapfly.crawler.warc_utils.WarcRecord.record_type">record_type</a></code></li>
+<li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.requested_url" href="#scrapfly.crawler.warc_utils.WarcRecord.requested_url">requested_url</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.status_code" href="#scrapfly.crawler.warc_utils.WarcRecord.status_code">status_code</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.url" href="#scrapfly.crawler.warc_utils.WarcRecord.url">url</a></code></li>
 <li><code><a title="scrapfly.crawler.warc_utils.WarcRecord.warc_headers" href="#scrapfly.crawler.warc_utils.WarcRecord.warc_headers">warc_headers</a></code></li>

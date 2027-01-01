@@ -145,7 +145,7 @@ el.replaceWith(d);
                 if attempt + 1 == step.tries:
                     raise
 
-                if isinstance(error, httpx.ReadTimeout) and not step.retry_read_timeout:
+                if not step.repeatable and not isinstance(error, CONNECT_ERRORS):
                     raise
 
                 await asyncio.sleep(retry_delay(attempt))

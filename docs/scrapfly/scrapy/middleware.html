@@ -90,15 +90,15 @@ el.replaceWith(d);
         return None
 
     async def process_exception(self, request, exception:Union[str, Exception], spider:Optional[ScrapflySpider] = None):
+        # A plain Request has no scrape to send again.
+        if not isinstance(request, ScrapflyScrapyRequest):
+            raise exception
+
         spider = self._spider(spider)
         delay = 1
 
-        # A read timeout of AsyncScrapflyClient is raised, not retried.
-        if isinstance(exception, httpx.ReadTimeout):
-            raise exception
-
-        # ResponseNeverReceived from Twisted&#39;s HTTP client, TransportError from AsyncScrapflyClient&#39;s.
-        if isinstance(exception, (ResponseNeverReceived, httpx.TransportError)):
+        # Any other transport error is raised: the scrape may have run, and be charged.
+        if isinstance(exception, (*CONNECT_ERRORS, ConnectError, DNSLookupError)):
             return await self._retried(spider.retry(request, exception, delay))
 
         if isinstance(exception, ScrapflyError):
@@ -153,15 +153,15 @@ el.replaceWith(d);
 <span>Expand source code</span>
 </summary>
 <pre><code class="python">async def process_exception(self, request, exception:Union[str, Exception], spider:Optional[ScrapflySpider] = None):
+    # A plain Request has no scrape to send again.
+    if not isinstance(request, ScrapflyScrapyRequest):
+        raise exception
+
     spider = self._spider(spider)
     delay = 1
 
-    # A read timeout of AsyncScrapflyClient is raised, not retried.
-    if isinstance(exception, httpx.ReadTimeout):
-        raise exception
-
-    # ResponseNeverReceived from Twisted&#39;s HTTP client, TransportError from AsyncScrapflyClient&#39;s.
-    if isinstance(exception, (ResponseNeverReceived, httpx.TransportError)):
+    # Any other transport error is raised: the scrape may have run, and be charged.
+    if isinstance(exception, (*CONNECT_ERRORS, ConnectError, DNSLookupError)):
         return await self._retried(spider.retry(request, exception, delay))
 
     if isinstance(exception, ScrapflyError):

@@ -174,7 +174,7 @@ has a user, who takes that header: in its URL or, with <code>netrc</code>, in th
 <dl>
 <dt id="scrapfly.transport.Call"><code class="flex name class">
 <span>class <span class="ident">Call</span></span>
-<span>(</span><span>method: str,<br>url: str,<br>*,<br>tries: int = 1,<br>retry_read_timeout: bool = True,<br>**options: Any)</span>
+<span>(</span><span>method: str, url: str, *, tries: int = 1, repeatable: bool = True, **options: Any)</span>
 </code></dt>
 <dd>
 <details class="source">
@@ -184,14 +184,43 @@ has a user, who takes that header: in its URL or, with <code>netrc</code>, in th
 <pre><code class="python">class Call:
     &#34;&#34;&#34;One HTTP exchange, as the keyword arguments of requests.request.&#34;&#34;&#34;
 
-    def __init__(self, method: str, url: str, *, tries: int = 1, retry_read_timeout: bool = True, **options: Any):
+    def __init__(self, method: str, url: str, *, tries: int = 1, repeatable: bool = True, **options: Any):
         self.method = method
         self.url = url
-        # A retry on a network error sends the request again: only for calls safe to repeat.
+        # How many times the request is sent, at most, when the network fails.
         self.tries = tries
-        # False: a read timeout is raised at once, the other network errors are retried.
-        self.retry_read_timeout = retry_read_timeout
+        # False: the request is charged each time it runs, so it is sent again only when the connection never opened.
+        self.repeatable = repeatable
         self.options = options
+
+    def https_upgrade(self, response: Response) -&gt; Optional[&#39;Call&#39;]:
+        &#34;&#34;&#34;
+        The same call to the https address of its host, when `response` is the host&#39;s own redirect to it: the address
+        asked in http, on the standard port, with https and nothing else changed. None for any other answer.
+        &#34;&#34;&#34;
+        if not response.is_redirect:
+            return None
+
+        asked = urlsplit(response.url)
+
+        try:
+            to = urlsplit(response.headers[&#39;location&#39;])
+            standard = asked.port in (None, 80) and to.port in (None, 443)
+        except ValueError:
+            return None
+
+        if not standard or (asked.scheme, to.scheme) != (&#39;http&#39;, &#39;https&#39;) or &#39;@&#39; in to.netloc or to.fragment:
+            return None
+
+        if (to.hostname, to.path, to.query) != (asked.hostname, asked.path, asked.query):
+            return None
+
+        # The host answers without its user, which the second request needs too.
+        own = urlsplit(self.url)
+        netloc = own.netloc if own.port is None else own.netloc.rpartition(&#39;:&#39;)[0]
+        url = own._replace(scheme=&#39;https&#39;, netloc=netloc).geturl()
+
+        return Call(self.method, url, tries=self.tries, repeatable=self.repeatable, **self.options)
 
     @property
     def stream(self) -&gt; bool:
@@ -211,6 +240,49 @@ def stream(self) -&gt; bool:
     return bool(self.options.get(&#39;stream&#39;))</code></pre>
 </details>
 <div class="desc"></div>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="scrapfly.transport.Call.https_upgrade"><code class="name flex">
+<span>def <span class="ident">https_upgrade</span></span>(<span>self, response: requests.models.Response) ‑> <a title="scrapfly.transport.Call" href="#scrapfly.transport.Call">Call</a> | None</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def https_upgrade(self, response: Response) -&gt; Optional[&#39;Call&#39;]:
+    &#34;&#34;&#34;
+    The same call to the https address of its host, when `response` is the host&#39;s own redirect to it: the address
+    asked in http, on the standard port, with https and nothing else changed. None for any other answer.
+    &#34;&#34;&#34;
+    if not response.is_redirect:
+        return None
+
+    asked = urlsplit(response.url)
+
+    try:
+        to = urlsplit(response.headers[&#39;location&#39;])
+        standard = asked.port in (None, 80) and to.port in (None, 443)
+    except ValueError:
+        return None
+
+    if not standard or (asked.scheme, to.scheme) != (&#39;http&#39;, &#39;https&#39;) or &#39;@&#39; in to.netloc or to.fragment:
+        return None
+
+    if (to.hostname, to.path, to.query) != (asked.hostname, asked.path, asked.query):
+        return None
+
+    # The host answers without its user, which the second request needs too.
+    own = urlsplit(self.url)
+    netloc = own.netloc if own.port is None else own.netloc.rpartition(&#39;:&#39;)[0]
+    url = own._replace(scheme=&#39;https&#39;, netloc=netloc).geturl()
+
+    return Call(self.method, url, tries=self.tries, repeatable=self.repeatable, **self.options)</code></pre>
+</details>
+<div class="desc"><p>The same call to the https address of its host, when <code>response</code> is the host's own redirect to it: the address
+asked in http, on the standard port, with https and nothing else changed. None for any other answer.</p></div>
 </dd>
 </dl>
 </dd>
@@ -420,6 +492,7 @@ class Streamed(Generic[T]):
 <li>
 <h4><code><a title="scrapfly.transport.Call" href="#scrapfly.transport.Call">Call</a></code></h4>
 <ul class="">
+<li><code><a title="scrapfly.transport.Call.https_upgrade" href="#scrapfly.transport.Call.https_upgrade">https_upgrade</a></code></li>
 <li><code><a title="scrapfly.transport.Call.stream" href="#scrapfly.transport.Call.stream">stream</a></code></li>
 </ul>
 </li>

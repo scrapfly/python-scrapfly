@@ -183,6 +183,16 @@ el.replaceWith(d);
 
         return options
 
+    def _is_redirected(self, call: Call, options: Dict[str, Any], error: requests.RequestException) -&gt; bool:
+        &#34;&#34;&#34;Whether `error` is of an address `call` was redirected to: the call itself was sent.&#34;&#34;&#34;
+        if error.request is None:
+            return False
+
+        session = self._sending_session or Session()
+        asked = session.prepare_request(requests.Request(call.method, call.url, params=options.get(&#39;params&#39;)))
+
+        return error.request.url != asked.url
+
     def _perform(self, step: Call | Sleep | Work) -&gt; Any:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
@@ -201,7 +211,7 @@ el.replaceWith(d);
             except (*NetworkError, requests.RequestException) as error:
                 retries = isinstance(error, NetworkError) and attempt + 1 &lt; step.tries
 
-                if _is_read_timeout(error) and not step.retry_read_timeout:
+                if not step.repeatable and (not _is_connect_error(error) or self._is_redirected(step, options, error)):
                     retries = False
 
                 if retries:

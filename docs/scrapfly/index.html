@@ -749,7 +749,7 @@ decode: answer it as a bad request, any sender can post one.</dd>
                 if attempt + 1 == step.tries:
                     raise
 
-                if isinstance(error, httpx.ReadTimeout) and not step.retry_read_timeout:
+                if not step.repeatable and not isinstance(error, CONNECT_ERRORS):
                     raise
 
                 await asyncio.sleep(retry_delay(attempt))
@@ -3100,8 +3100,15 @@ class ClassifyResult:
 
         Returns:
             CrawlContent object with content and metadata, or None if URL not found
-            or without content in this format. In any format but &#39;html&#39;, a failed request
-            gives None too, and logs a warning.
+            or without content in this format. A URL the crawl requested gives the page it
+            redirects to. In &#39;html&#39;, a URL that was only a step of a redirect gives an empty
+            page; in the other formats, None.
+            In any format but &#39;html&#39;, a WARC artifact that cannot be read raises nothing:
+            the status is then 200, without headers, duration, log ID or country.
+
+        Raises:
+            ScrapflyError: The API refused the request
+            requests.RequestException: The request failed without an answer
 
         Example:
             ```python
@@ -3132,27 +3139,12 @@ class ClassifyResult:
 
         # For HTML format, we can get it from the WARC artifact (faster)
         if format == &#39;html&#39;:
-            artifact = self.warc()
-            for record in artifact.iter_responses():
-                if record.url == url:
-                    return CrawlContent(
-                        url=record.url,
-                        content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
-                        status_code=record.status_code,
-                        headers=record.headers,
-                        duration=record.duration,
-                        log_id=record.log_id,
-                        country=record.country,
-                        crawl_uuid=self._uuid
-                    )
-            return None
+            record = self.warc().parser.find_page(url)
+
+            return None if record is None else self._html_content(url, record)
 
         # The other formats are asked for this one URL
-        try:
-            contents = self._client.get_crawl_contents_batch(self._uuid, [url], formats=[format])
-        except Exception as error:
-            self._log_read_failure(error)
-            return None
+        contents = self._client.get_crawl_contents_batch(self._uuid, [url], formats=[format])
 
         content = contents.get(url, {}).get(format)
 
@@ -3167,15 +3159,14 @@ class ClassifyResult:
         country = None
 
         try:
-            artifact = self.warc()
-            for record in artifact.iter_responses():
-                if record.url == url:
-                    status_code = record.status_code
-                    headers = record.headers
-                    duration = record.duration
-                    log_id = record.log_id
-                    country = record.country
-                    break
+            record = self.warc().parser.find_page(url)
+
+            if record is not None:
+                status_code = record.status_code
+                headers = record.headers
+                duration = record.duration
+                log_id = record.log_id
+                country = record.country
         except Exception:
             pass
 
@@ -3190,23 +3181,21 @@ class ClassifyResult:
             crawl_uuid=self._uuid
         )
 
-    @staticmethod
-    def _log_read_failure(error: Exception) -&gt; None:
-        &#34;&#34;&#34;Log a warning with the API&#39;s code, status and start of its message, or the class of any other error.&#34;&#34;&#34;
-        reason = type(error).__name__
-
-        if isinstance(error, ScrapflyError):
-            message = &#39; &#39;.join(error.message[:LOGGED_MESSAGE_CHARS].split())
-            reason = f&#39;{message} ({error.code}, HTTP {error.http_status_code})&#39;
-
-        logger.warning(f&#39;The contents of the crawl could not be read: {reason}&#39;)
+    def _html_content(self, url: str, record: WarcRecord) -&gt; CrawlContent:
+        &#34;&#34;&#34;The page of RECORD, under URL.&#34;&#34;&#34;
+        return CrawlContent(
+            url=url,
+            content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
+            status_code=record.status_code,
+            headers=record.headers,
+            duration=record.duration,
+            log_id=record.log_id,
+            country=record.country,
+            crawl_uuid=self._uuid
+        )
 
     def _matching_contents(self, pattern: str, format: ContentFormat) -&gt; Iterator[Dict[str, str]]:
-        &#34;&#34;&#34;
-        The content in FORMAT of the visited URLs that match PATTERN, by URL, a request at a time
-
-        A page of the list where nothing matches gives an empty dictionary.
-        &#34;&#34;&#34;
+        &#34;&#34;&#34;The content in FORMAT of the visited URLs that match PATTERN, by URL, a request at a time.&#34;&#34;&#34;
         seen = set()
         page = 1
 
@@ -3219,9 +3208,6 @@ class ClassifyResult:
                     if fnmatch.fnmatch(entry.url, pattern):
                         seen.add(entry.url)
                         matching.append(entry.url)
-
-            if not matching:
-                yield {}
 
             for start in range(0, len(matching), CONTENTS_PER_REQUEST):
                 urls = matching[start:start + CONTENTS_PER_REQUEST]
@@ -3259,8 +3245,15 @@ class ClassifyResult:
         Yields:
             CrawlContent objects for each matching URL that has content in this format, to the
             last page of the crawl. In any format but &#39;html&#39;, the pages are requested as the
-            loop goes on. A failure of the first list of URLs, or of the first contents of its
-            matches, ends the loop with a warning in the log; a later failure raises its error.
+            loop goes on. In &#39;html&#39;, every page comes, an empty one too.
+            Each page comes once, in its newest version, under the URL the crawl requested,
+            which is the one the pattern matches; the site&#39;s robots.txt is left out.
+            In any format but &#39;html&#39;, a WARC artifact that cannot be read raises nothing:
+            the status is then 200, without headers, duration, log ID or country.
+
+        Raises:
+            ScrapflyError: The API refused the request
+            requests.RequestException: The request failed without an answer
 
         Example:
             ```python
@@ -3288,32 +3281,13 @@ class ClassifyResult:
 
         # For HTML format, use WARC artifact (faster)
         if format == &#39;html&#39;:
-            artifact = self.warc()
-            for record in artifact.iter_responses():
-                if fnmatch.fnmatch(record.url, pattern):
-                    yield CrawlContent(
-                        url=record.url,
-                        content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
-                        status_code=record.status_code,
-                        headers=record.headers,
-                        duration=record.duration,
-                        log_id=record.log_id,
-                        country=record.country,
-                        crawl_uuid=self._uuid
-                    )
+            for record in self.warc().parser.iter_pages():
+                if fnmatch.fnmatch(record.requested_url, pattern):
+                    yield self._html_content(record.requested_url, record)
         else:
-            pages = self._matching_contents(pattern, format)
-
-            # An error before the first yield of _matching_contents is logged, a later one is raised
-            try:
-                first = next(pages)
-            except Exception as error:
-                self._log_read_failure(error)
-                return
-
             metadata_cache = None
 
-            for contents in chain([first], pages):
+            for contents in self._matching_contents(pattern, format):
                 if contents:
                     if metadata_cache is None:
                         metadata_cache = self._warc_metadata()
@@ -3333,12 +3307,12 @@ class ClassifyResult:
                     )
 
     def _warc_metadata(self) -&gt; Dict[str, Dict[str, Any]]:
-        &#34;&#34;&#34;What the WARC artifact says of each page, by URL: up to the first record it cannot read, nothing without the artifact.&#34;&#34;&#34;
+        &#34;&#34;&#34;What the WARC artifact says of each page, by URL: nothing when it cannot be parsed, else up to the first page with an unreadable duration.&#34;&#34;&#34;
         metadata = {}
 
         try:
-            for record in self.warc().iter_responses():
-                metadata[record.url] = {
+            for record in self.warc().parser.iter_pages():
+                metadata[record.requested_url] = {
                     &#39;status_code&#39;: record.status_code,
                     &#39;headers&#39;: record.headers,
                     &#39;duration&#39;: record.duration,
@@ -3892,8 +3866,15 @@ after tokens have already been yielded.</dd>
 
     Returns:
         CrawlContent object with content and metadata, or None if URL not found
-        or without content in this format. In any format but &#39;html&#39;, a failed request
-        gives None too, and logs a warning.
+        or without content in this format. A URL the crawl requested gives the page it
+        redirects to. In &#39;html&#39;, a URL that was only a step of a redirect gives an empty
+        page; in the other formats, None.
+        In any format but &#39;html&#39;, a WARC artifact that cannot be read raises nothing:
+        the status is then 200, without headers, duration, log ID or country.
+
+    Raises:
+        ScrapflyError: The API refused the request
+        requests.RequestException: The request failed without an answer
 
     Example:
         ```python
@@ -3924,27 +3905,12 @@ after tokens have already been yielded.</dd>
 
     # For HTML format, we can get it from the WARC artifact (faster)
     if format == &#39;html&#39;:
-        artifact = self.warc()
-        for record in artifact.iter_responses():
-            if record.url == url:
-                return CrawlContent(
-                    url=record.url,
-                    content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
-                    status_code=record.status_code,
-                    headers=record.headers,
-                    duration=record.duration,
-                    log_id=record.log_id,
-                    country=record.country,
-                    crawl_uuid=self._uuid
-                )
-        return None
+        record = self.warc().parser.find_page(url)
+
+        return None if record is None else self._html_content(url, record)
 
     # The other formats are asked for this one URL
-    try:
-        contents = self._client.get_crawl_contents_batch(self._uuid, [url], formats=[format])
-    except Exception as error:
-        self._log_read_failure(error)
-        return None
+    contents = self._client.get_crawl_contents_batch(self._uuid, [url], formats=[format])
 
     content = contents.get(url, {}).get(format)
 
@@ -3959,15 +3925,14 @@ after tokens have already been yielded.</dd>
     country = None
 
     try:
-        artifact = self.warc()
-        for record in artifact.iter_responses():
-            if record.url == url:
-                status_code = record.status_code
-                headers = record.headers
-                duration = record.duration
-                log_id = record.log_id
-                country = record.country
-                break
+        record = self.warc().parser.find_page(url)
+
+        if record is not None:
+            status_code = record.status_code
+            headers = record.headers
+            duration = record.duration
+            log_id = record.log_id
+            country = record.country
     except Exception:
         pass
 
@@ -3995,8 +3960,19 @@ after tokens have already been yielded.</dd>
 <p>Returns
 -----=
 CrawlContent object with content and metadata, or None if URL not found
-or without content in this format. In any format but 'html', a failed request
-gives None too, and logs a warning.</p>
+or without content in this format. A URL the crawl requested gives the page it
+redirects to. In 'html', a URL that was only a step of a redirect gives an empty
+page; in the other formats, None.
+In any format but 'html', a WARC artifact that cannot be read raises nothing:
+the status is then 200, without headers, duration, log ID or country.</p>
+<dl>
+<dt>Raises</dt>
+<dt>-----=</dt>
+<dt><code><a title="scrapfly.ScrapflyError" href="#scrapfly.ScrapflyError">ScrapflyError</a></code></dt>
+<dd>The API refused the request</dd>
+<dt><code>requests.RequestException</code></dt>
+<dd>The request failed without an answer</dd>
+</dl>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get HTML content for a specific URL
@@ -4150,8 +4126,15 @@ for url, formats in contents.items():
     Yields:
         CrawlContent objects for each matching URL that has content in this format, to the
         last page of the crawl. In any format but &#39;html&#39;, the pages are requested as the
-        loop goes on. A failure of the first list of URLs, or of the first contents of its
-        matches, ends the loop with a warning in the log; a later failure raises its error.
+        loop goes on. In &#39;html&#39;, every page comes, an empty one too.
+        Each page comes once, in its newest version, under the URL the crawl requested,
+        which is the one the pattern matches; the site&#39;s robots.txt is left out.
+        In any format but &#39;html&#39;, a WARC artifact that cannot be read raises nothing:
+        the status is then 200, without headers, duration, log ID or country.
+
+    Raises:
+        ScrapflyError: The API refused the request
+        requests.RequestException: The request failed without an answer
 
     Example:
         ```python
@@ -4179,32 +4162,13 @@ for url, formats in contents.items():
 
     # For HTML format, use WARC artifact (faster)
     if format == &#39;html&#39;:
-        artifact = self.warc()
-        for record in artifact.iter_responses():
-            if fnmatch.fnmatch(record.url, pattern):
-                yield CrawlContent(
-                    url=record.url,
-                    content=record.content.decode(&#39;utf-8&#39;, errors=&#39;replace&#39;),
-                    status_code=record.status_code,
-                    headers=record.headers,
-                    duration=record.duration,
-                    log_id=record.log_id,
-                    country=record.country,
-                    crawl_uuid=self._uuid
-                )
+        for record in self.warc().parser.iter_pages():
+            if fnmatch.fnmatch(record.requested_url, pattern):
+                yield self._html_content(record.requested_url, record)
     else:
-        pages = self._matching_contents(pattern, format)
-
-        # An error before the first yield of _matching_contents is logged, a later one is raised
-        try:
-            first = next(pages)
-        except Exception as error:
-            self._log_read_failure(error)
-            return
-
         metadata_cache = None
 
-        for contents in chain([first], pages):
+        for contents in self._matching_contents(pattern, format):
             if contents:
                 if metadata_cache is None:
                     metadata_cache = self._warc_metadata()
@@ -4238,8 +4202,19 @@ Examples: "/products?page=<em>", "https://web-scraping.dev/</em>/detail", "<em>/
 -----=
 CrawlContent objects for each matching URL that has content in this format, to the
 last page of the crawl. In any format but 'html', the pages are requested as the
-loop goes on. A failure of the first list of URLs, or of the first contents of its
-matches, ends the loop with a warning in the log; a later failure raises its error.</p>
+loop goes on. In 'html', every page comes, an empty one too.
+Each page comes once, in its newest version, under the URL the crawl requested,
+which is the one the pattern matches; the site's robots.txt is left out.
+In any format but 'html', a WARC artifact that cannot be read raises nothing:
+the status is then 200, without headers, duration, log ID or country.</p>
+<dl>
+<dt>Raises</dt>
+<dt>-----=</dt>
+<dt><code><a title="scrapfly.ScrapflyError" href="#scrapfly.ScrapflyError">ScrapflyError</a></code></dt>
+<dd>The API refused the request</dd>
+<dt><code>requests.RequestException</code></dt>
+<dd>The request failed without an answer</dd>
+</dl>
 <p>Example
 -----=</p>
 <pre><code class="language-python"># Get all product pages in markdown
@@ -12968,13 +12943,18 @@ drive the cadence. All times are interpreted in UTC server-side.</p></div>
         self.large_object_handler = large_object_handler
 
         if self.scrape_config.method == &#39;HEAD&#39;:
+            uuid = self.response.headers.get(&#39;X-Scrapfly-Log&#39;, &#39;&#39;)
+            # A scrape with a webhook, whose answer names no log, has not run yet.
+            queued = bool(self.scrape_config.webhook) and self.response.status_code == 200 and not uuid
             api_result = {
+                &#39;uuid&#39;: uuid,
                 &#39;result&#39;: {
                     &#39;request_headers&#39;: {},
-                    &#39;status&#39;: &#39;DONE&#39;,
-                    &#39;success&#39;: 200 &lt;= self.response.status_code &lt; 300,
+                    &#39;status&#39;: &#39;QUEUED&#39; if queued else &#39;DONE&#39;,
+                    &#39;success&#39;: not queued and 200 &lt;= self.response.status_code &lt; 400,
+                    &#39;log_url&#39;: self.response.headers.get(&#39;X-Scrapfly-Log-Url&#39;, &#39;&#39;),
                     &#39;response_headers&#39;: self.response.headers,
-                    &#39;status_code&#39;: self.response.status_code,
+                    &#39;status_code&#39;: 0 if queued else self.response.status_code,
                     &#39;reason&#39;: self.response.reason,
                     &#39;format&#39;: &#39;text&#39;,
                     &#39;content&#39;: &#39;&#39;
@@ -13041,7 +13021,8 @@ drive the cadence. All times are interpreted in UTC server-side.</p></div>
         &#34;&#34;&#34;
             Success means Scrapfly api reply correctly to the call, but the scrape can be unsuccessful if the upstream reply with error status code
         &#34;&#34;&#34;
-        return 200 &lt;= self.response.status_code &lt;= 299
+        # The API answers a HEAD scrape with the page&#39;s own status, a redirect included.
+        return 200 &lt;= self.response.status_code &lt; (400 if self.scrape_config.method == &#39;HEAD&#39; else 300)
 
     @property
     def scrape_success(self) -&gt; bool:
@@ -13267,6 +13248,14 @@ drive the cadence. All times are interpreted in UTC server-side.</p></div>
     def raise_for_result(self, raise_on_upstream_error=True, error_class=ApiHttpClientError):
         super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
         if self.result[&#39;result&#39;][&#39;status&#39;] == &#39;DONE&#39; and self.scrape_success is False:
+            if self.error is None:
+                # A HEAD answer that names no error code, a proxy&#39;s 502 for one.
+                status = self.response.status_code
+                args = api_error_args(error_without_envelope(self.response), http_status_code=status)
+                args.update(request=self.request, response=self.response, api_response=self)
+
+                raise (ApiHttpServerError if status &gt;= 500 else error_class)(**args)
+
             error = ErrorFactory.create(api_response=self)
             if error:
                 if isinstance(error, UpstreamHttpError):
@@ -13434,7 +13423,8 @@ def success(self) -&gt; bool:
     &#34;&#34;&#34;
         Success means Scrapfly api reply correctly to the call, but the scrape can be unsuccessful if the upstream reply with error status code
     &#34;&#34;&#34;
-    return 200 &lt;= self.response.status_code &lt;= 299</code></pre>
+    # The API answers a HEAD scrape with the page&#39;s own status, a redirect included.
+    return 200 &lt;= self.response.status_code &lt; (400 if self.scrape_config.method == &#39;HEAD&#39; else 300)</code></pre>
 </details>
 <div class="desc"><p>Success means Scrapfly api reply correctly to the call, but the scrape can be unsuccessful if the upstream reply with error status code</p></div>
 </dd>
@@ -13510,6 +13500,14 @@ def upstream_status_code(self) -&gt; Optional[int]:
 <pre><code class="python">def raise_for_result(self, raise_on_upstream_error=True, error_class=ApiHttpClientError):
     super().raise_for_result(raise_on_upstream_error=raise_on_upstream_error, error_class=error_class)
     if self.result[&#39;result&#39;][&#39;status&#39;] == &#39;DONE&#39; and self.scrape_success is False:
+        if self.error is None:
+            # A HEAD answer that names no error code, a proxy&#39;s 502 for one.
+            status = self.response.status_code
+            args = api_error_args(error_without_envelope(self.response), http_status_code=status)
+            args.update(request=self.request, response=self.response, api_response=self)
+
+            raise (ApiHttpServerError if status &gt;= 500 else error_class)(**args)
+
         error = ErrorFactory.create(api_response=self)
         if error:
             if isinstance(error, UpstreamHttpError):
@@ -15196,6 +15194,16 @@ Useful for JSON-serialization or other external storage.</p></div>
 
         return options
 
+    def _is_redirected(self, call: Call, options: Dict[str, Any], error: requests.RequestException) -&gt; bool:
+        &#34;&#34;&#34;Whether `error` is of an address `call` was redirected to: the call itself was sent.&#34;&#34;&#34;
+        if error.request is None:
+            return False
+
+        session = self._sending_session or Session()
+        asked = session.prepare_request(requests.Request(call.method, call.url, params=options.get(&#39;params&#39;)))
+
+        return error.request.url != asked.url
+
     def _perform(self, step: Call | Sleep | Work) -&gt; Any:
         if isinstance(step, Sleep):
             time.sleep(step.seconds)
@@ -15214,7 +15222,7 @@ Useful for JSON-serialization or other external storage.</p></div>
             except (*NetworkError, requests.RequestException) as error:
                 retries = isinstance(error, NetworkError) and attempt + 1 &lt; step.tries
 
-                if _is_read_timeout(error) and not step.retry_read_timeout:
+                if not step.repeatable and (not _is_connect_error(error) or self._is_redirected(step, options, error)):
                     retries = False
 
                 if retries:
@@ -17320,6 +17328,69 @@ class UpdateScheduleRequest:
             if record.record_type == &#39;response&#39; and record.status_code:
                 yield record
 
+    def iter_pages(self) -&gt; Iterator[WarcRecord]:
+        &#34;&#34;&#34;
+        Iterate through the pages of the crawl
+
+        Each requested URL comes once, with its newest response: a redirect only
+        when the page it leads to has no record. The site&#39;s robots.txt is left out.
+        The WARC is read to its end before the first page is given.
+
+        Yields:
+            WarcRecord: The response record of each page
+        &#34;&#34;&#34;
+        kept = {}
+        answered = set()
+
+        for index, record in enumerate(self.iter_responses()):
+            url = record.requested_url
+
+            if urlsplit(url).path == &#39;/robots.txt&#39;:
+                continue
+
+            if record.is_empty_redirect:
+                if url in answered:
+                    continue
+            else:
+                answered.add(url)
+
+            kept[url] = index
+
+        indexes = set(kept.values())
+
+        for index, record in enumerate(self.iter_responses()):
+            if index in indexes:
+                yield record
+
+    def find_page(self, url: str) -&gt; Optional[WarcRecord]:
+        &#34;&#34;&#34;
+        Find the newest response to a URL
+
+        Args:
+            url: The URL the crawl requested, or else a URL that answered
+
+        Returns:
+            WarcRecord: For a requested URL, its page, or its redirect when the page
+            it leads to has no record. For a URL that only answered, its newest page, or its
+            newest redirect when it gave no page. None if the crawl has no response for it
+        &#34;&#34;&#34;
+        page = None
+        redirect = None
+        answer = None
+
+        for record in self.iter_responses():
+            if record.requested_url == url:
+                if record.is_empty_redirect:
+                    redirect = record
+                else:
+                    page = record
+
+            if record.url == url:
+                if answer is None or answer.is_empty_redirect or not record.is_empty_redirect:
+                    answer = record
+
+        return page or redirect or answer
+
     def get_pages(self) -&gt; List[Dict]:
         &#34;&#34;&#34;
         Get all crawled pages as simple dictionaries
@@ -17470,6 +17541,57 @@ for page in pages:
 </dl></div>
 <h3>Methods</h3>
 <dl>
+<dt id="scrapfly.WarcParser.find_page"><code class="name flex">
+<span>def <span class="ident">find_page</span></span>(<span>self, url: str) ‑> <a title="scrapfly.crawler.warc_utils.WarcRecord" href="crawler/warc_utils.html#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a> | None</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def find_page(self, url: str) -&gt; Optional[WarcRecord]:
+    &#34;&#34;&#34;
+    Find the newest response to a URL
+
+    Args:
+        url: The URL the crawl requested, or else a URL that answered
+
+    Returns:
+        WarcRecord: For a requested URL, its page, or its redirect when the page
+        it leads to has no record. For a URL that only answered, its newest page, or its
+        newest redirect when it gave no page. None if the crawl has no response for it
+    &#34;&#34;&#34;
+    page = None
+    redirect = None
+    answer = None
+
+    for record in self.iter_responses():
+        if record.requested_url == url:
+            if record.is_empty_redirect:
+                redirect = record
+            else:
+                page = record
+
+        if record.url == url:
+            if answer is None or answer.is_empty_redirect or not record.is_empty_redirect:
+                answer = record
+
+    return page or redirect or answer</code></pre>
+</details>
+<div class="desc"><p>Find the newest response to a URL</p>
+<dl>
+<dt>Args</dt>
+<dt>-----=</dt>
+<dt><strong><code>url</code></strong></dt>
+<dd>The URL the crawl requested, or else a URL that answered</dd>
+<dt>Returns</dt>
+<dt>-----=</dt>
+<dt><code><a title="scrapfly.WarcRecord" href="#scrapfly.WarcRecord">WarcRecord</a></code></dt>
+<dd>For a requested URL, its page, or its redirect when the page</dd>
+</dl>
+<p>it leads to has no record. For a URL that only answered, its newest page, or its
+newest redirect when it gave no page. None if the crawl has no response for it</p></div>
+</dd>
 <dt id="scrapfly.WarcParser.get_pages"><code class="name flex">
 <span>def <span class="ident">get_pages</span></span>(<span>self) ‑> List[Dict]</span>
 </code></dt>
@@ -17522,6 +17644,59 @@ for page in pages:
     print(f&quot;{page['url']}: {len(page['content'])} bytes&quot;)
     html = page['content'].decode('utf-8')
 </code></pre></div>
+</dd>
+<dt id="scrapfly.WarcParser.iter_pages"><code class="name flex">
+<span>def <span class="ident">iter_pages</span></span>(<span>self) ‑> Iterator[<a title="scrapfly.crawler.warc_utils.WarcRecord" href="crawler/warc_utils.html#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a>]</span>
+</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">def iter_pages(self) -&gt; Iterator[WarcRecord]:
+    &#34;&#34;&#34;
+    Iterate through the pages of the crawl
+
+    Each requested URL comes once, with its newest response: a redirect only
+    when the page it leads to has no record. The site&#39;s robots.txt is left out.
+    The WARC is read to its end before the first page is given.
+
+    Yields:
+        WarcRecord: The response record of each page
+    &#34;&#34;&#34;
+    kept = {}
+    answered = set()
+
+    for index, record in enumerate(self.iter_responses()):
+        url = record.requested_url
+
+        if urlsplit(url).path == &#39;/robots.txt&#39;:
+            continue
+
+        if record.is_empty_redirect:
+            if url in answered:
+                continue
+        else:
+            answered.add(url)
+
+        kept[url] = index
+
+    indexes = set(kept.values())
+
+    for index, record in enumerate(self.iter_responses()):
+        if index in indexes:
+            yield record</code></pre>
+</details>
+<div class="desc"><p>Iterate through the pages of the crawl</p>
+<p>Each requested URL comes once, with its newest response: a redirect only
+when the page it leads to has no record. The site's robots.txt is left out.
+The WARC is read to its end before the first page is given.</p>
+<dl>
+<dt>Yields</dt>
+<dt>-----=</dt>
+<dt><code><a title="scrapfly.WarcRecord" href="#scrapfly.WarcRecord">WarcRecord</a></code></dt>
+<dd>The response record of each page</dd>
+</dl></div>
 </dd>
 <dt id="scrapfly.WarcParser.iter_records"><code class="name flex">
 <span>def <span class="ident">iter_records</span></span>(<span>self) ‑> Iterator[<a title="scrapfly.crawler.warc_utils.WarcRecord" href="crawler/warc_utils.html#scrapfly.crawler.warc_utils.WarcRecord">WarcRecord</a>]</span>
@@ -17651,6 +17826,16 @@ class WarcRecord:
         &#34;&#34;&#34;The proxy country of the scrape&#34;&#34;&#34;
         return (self.warc_headers or {}).get(&#39;WARC-Scrape-Country&#39;)
 
+    @property
+    def is_empty_redirect(self) -&gt; bool:
+        &#34;&#34;&#34;Whether the record is a redirect without a body&#34;&#34;&#34;
+        return 300 &lt;= (self.status_code or 0) &lt; 400 and not self.content
+
+    @property
+    def requested_url(self) -&gt; str:
+        &#34;&#34;&#34;The URL the crawl asked for, another one than url behind a redirect&#34;&#34;&#34;
+        return self.warc_headers.get(&#39;WARC-Refers-To-Target-URI&#39;) or self.url
+
     def __repr__(self):
         return f&#34;WarcRecord(type={self.record_type}, url={self.url}, status={self.status_code})&#34;</code></pre>
 </details>
@@ -17695,6 +17880,19 @@ def duration(self) -&gt; Optional[float]:
 <dd>
 <div class="desc"></div>
 </dd>
+<dt id="scrapfly.WarcRecord.is_empty_redirect"><code class="name">prop <span class="ident">is_empty_redirect</span> : bool</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def is_empty_redirect(self) -&gt; bool:
+    &#34;&#34;&#34;Whether the record is a redirect without a body&#34;&#34;&#34;
+    return 300 &lt;= (self.status_code or 0) &lt; 400 and not self.content</code></pre>
+</details>
+<div class="desc"><p>Whether the record is a redirect without a body</p></div>
+</dd>
 <dt id="scrapfly.WarcRecord.log_id"><code class="name">prop <span class="ident">log_id</span> : str | None</code></dt>
 <dd>
 <details class="source">
@@ -17711,6 +17909,19 @@ def log_id(self) -&gt; Optional[str]:
 <dt id="scrapfly.WarcRecord.record_type"><code class="name">var <span class="ident">record_type</span> : str</code></dt>
 <dd>
 <div class="desc"></div>
+</dd>
+<dt id="scrapfly.WarcRecord.requested_url"><code class="name">prop <span class="ident">requested_url</span> : str</code></dt>
+<dd>
+<details class="source">
+<summary>
+<span>Expand source code</span>
+</summary>
+<pre><code class="python">@property
+def requested_url(self) -&gt; str:
+    &#34;&#34;&#34;The URL the crawl asked for, another one than url behind a redirect&#34;&#34;&#34;
+    return self.warc_headers.get(&#39;WARC-Refers-To-Target-URI&#39;) or self.url</code></pre>
+</details>
+<div class="desc"><p>The URL the crawl asked for, another one than url behind a redirect</p></div>
 </dd>
 <dt id="scrapfly.WarcRecord.status_code"><code class="name">var <span class="ident">status_code</span> : int | None</code></dt>
 <dd>
@@ -18628,7 +18839,9 @@ def log_id(self) -&gt; Optional[str]:
 <li>
 <h4><code><a title="scrapfly.WarcParser" href="#scrapfly.WarcParser">WarcParser</a></code></h4>
 <ul class="">
+<li><code><a title="scrapfly.WarcParser.find_page" href="#scrapfly.WarcParser.find_page">find_page</a></code></li>
 <li><code><a title="scrapfly.WarcParser.get_pages" href="#scrapfly.WarcParser.get_pages">get_pages</a></code></li>
+<li><code><a title="scrapfly.WarcParser.iter_pages" href="#scrapfly.WarcParser.iter_pages">iter_pages</a></code></li>
 <li><code><a title="scrapfly.WarcParser.iter_records" href="#scrapfly.WarcParser.iter_records">iter_records</a></code></li>
 <li><code><a title="scrapfly.WarcParser.iter_responses" href="#scrapfly.WarcParser.iter_responses">iter_responses</a></code></li>
 </ul>
@@ -18640,8 +18853,10 @@ def log_id(self) -&gt; Optional[str]:
 <li><code><a title="scrapfly.WarcRecord.country" href="#scrapfly.WarcRecord.country">country</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.duration" href="#scrapfly.WarcRecord.duration">duration</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.headers" href="#scrapfly.WarcRecord.headers">headers</a></code></li>
+<li><code><a title="scrapfly.WarcRecord.is_empty_redirect" href="#scrapfly.WarcRecord.is_empty_redirect">is_empty_redirect</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.log_id" href="#scrapfly.WarcRecord.log_id">log_id</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.record_type" href="#scrapfly.WarcRecord.record_type">record_type</a></code></li>
+<li><code><a title="scrapfly.WarcRecord.requested_url" href="#scrapfly.WarcRecord.requested_url">requested_url</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.status_code" href="#scrapfly.WarcRecord.status_code">status_code</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.url" href="#scrapfly.WarcRecord.url">url</a></code></li>
 <li><code><a title="scrapfly.WarcRecord.warc_headers" href="#scrapfly.WarcRecord.warc_headers">warc_headers</a></code></li>
