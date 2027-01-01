@@ -39,8 +39,11 @@ Structure:
 
 import json
 import gzip
+import re
 from typing import Dict, List, Any, Optional, Iterator
 from io import BytesIO
+
+_WHITESPACE = re.compile(r'\s*')
 
 
 class HarEntry:
@@ -169,17 +172,15 @@ class HarArchive:
         # First object is HAR log structure, subsequent objects are individual entries
         objects = []
         decoder = json.JSONDecoder()
-        idx = 0
+        idx = _WHITESPACE.match(har_data).end()
         while idx < len(har_data):
-            har_data_stripped = har_data[idx:].lstrip()
-            if not har_data_stripped:
-                break
+            # Decoded in place: a copy of the rest for each entry takes minutes on a large archive
             try:
-                obj, end_idx = decoder.raw_decode(har_data_stripped)
-                objects.append(obj)
-                idx += len(har_data[idx:]) - len(har_data_stripped) + end_idx
+                obj, idx = decoder.raw_decode(har_data, idx)
             except json.JSONDecodeError:
                 break
+            objects.append(obj)
+            idx = _WHITESPACE.match(har_data, idx).end()
 
         # First object should be the HAR log structure
         if objects and 'log' in objects[0]:
