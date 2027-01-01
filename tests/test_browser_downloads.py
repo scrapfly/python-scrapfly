@@ -272,3 +272,41 @@ def test_async_plain_coroutine_function_is_a_session():
         return await downloads.read(large)
 
     assert asyncio.run(run()) == LARGE
+
+
+class SameNameBrowser(FakeBrowser):
+    """A session that downloaded `report.pdf` four times and a file called `report (1).pdf`."""
+
+    def get_downloads(self):
+        self.streams['scrapfly-download:1'] = {'data': b64(b'streamed'), 'off': 0}
+        return {
+            'files': {'report.pdf': b64(b'before attach')},
+            'files_by_guid': {'GUID-1': b64(b'first'), 'GUID-2': b64(b'numbered by the site'), 'GUID-3': b64(b'second')},
+            'guid_names': {'GUID-1': 'report.pdf', 'GUID-2': 'report (1).pdf', 'GUID-3': 'report.pdf', 'GUID-4': 'report.pdf'},
+            'streams': {'GUID-4': {'stream': 'scrapfly-download:1', 'size': len(b'streamed'), 'name': 'report.pdf'}},
+        }
+
+
+@pytest.mark.parametrize('is_async', [False, True], ids=['sync', 'async'])
+def test_save_all_keeps_every_download_of_the_same_name(tmp_path, is_async):
+    if is_async:
+        paths = asyncio.run(AsyncCloudBrowserDownloads(AsyncSession(SameNameBrowser())).save_all(str(tmp_path)))
+    else:
+        paths = CloudBrowserDownloads(SyncSession(SameNameBrowser())).save_all(str(tmp_path))
+
+    assert [os.path.basename(path) for path in paths] == [
+        'report.pdf', 'report (1).pdf', 'report (2).pdf', 'report (3).pdf', 'report (4).pdf',
+    ]
+    contents = []
+    for path in paths:
+        with open(path, 'rb') as file:
+            contents.append(file.read())
+    assert contents == [b'first', b'numbered by the site', b'second', b'streamed', b'before attach']
+
+
+def test_save_all_again_writes_the_same_files(tmp_path):
+    for _ in range(2):
+        paths = CloudBrowserDownloads(SyncSession(SameNameBrowser())).save_all(str(tmp_path))
+
+    assert sorted(os.path.basename(path) for path in paths) == sorted(os.listdir(tmp_path))
+    assert len(paths) == 5
