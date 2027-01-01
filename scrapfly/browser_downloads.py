@@ -19,7 +19,7 @@ import base64
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, Generator, List, Optional
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, Generator, List, Optional, Set
 
 # Base64 characters per IO.read: an 8 MiB message carrying 6 MiB of the file.
 DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024
@@ -109,6 +109,21 @@ def _target_path(download: BrowserDownload, path: Optional[str]) -> str:
     return path
 
 
+def _unused_path(path: str, used: Set[str]) -> str:
+    """`path`, or the first of `name (1).ext`, `name (2).ext`, ... that is not in `used`, where the result is added."""
+    stem, extension = os.path.splitext(path)
+    unused = path
+    number = 0
+
+    while os.path.normcase(unused) in used:
+        number += 1
+        unused = '%s (%d)%s' % (stem, number, extension)
+
+    used.add(os.path.normcase(unused))
+
+    return unused
+
+
 def _decode_chunk(reply: Dict[str, Any]) -> bytes:
     data = reply.get('data') or ''
     if not data:
@@ -178,11 +193,16 @@ class CloudBrowserDownloads:
         return target
 
     def save_all(self, directory: str = '.') -> List[str]:
-        """Write every download of the session into `directory` and return their paths."""
+        """
+        Write every download of the session into `directory` and return their paths.
+
+        Downloads with the same name are numbered as a browser does: `report.pdf`, `report (1).pdf`.
+        """
         os.makedirs(directory, exist_ok=True)
         paths = []
+        used: Set[str] = set()
         for download in self.list():
-            paths.append(self.save(download, directory))
+            paths.append(self.save(download, _unused_path(_target_path(download, directory), used)))
         return paths
 
 
@@ -250,9 +270,14 @@ class AsyncCloudBrowserDownloads:
         return target
 
     async def save_all(self, directory: str = '.') -> List[str]:
-        """Write every download of the session into `directory` and return their paths."""
+        """
+        Write every download of the session into `directory` and return their paths.
+
+        Downloads with the same name are numbered as a browser does: `report.pdf`, `report (1).pdf`.
+        """
         os.makedirs(directory, exist_ok=True)
         paths = []
+        used: Set[str] = set()
         for download in await self.list():
-            paths.append(await self.save(download, directory))
+            paths.append(await self.save(download, _unused_path(_target_path(download, directory), used)))
         return paths
